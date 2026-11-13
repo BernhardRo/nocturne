@@ -1289,7 +1289,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "<0/> Save"
-msgstr ""
+msgstr "<0/> 保存"
 
 #: ../portal/src/routes/faq/+page.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
@@ -3211,7 +3211,7 @@ msgstr ""
 #: src/lib/setup-hub/items.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Alerts"
-msgstr ""
+msgstr "警报"
 
 #~ msgid "Sharing & Privacy"
 #~ msgstr ""
@@ -3895,7 +3895,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Sleep"
-msgstr ""
+msgstr "睡眠"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/alerts/alert-labels.svelte.ts
@@ -4079,7 +4079,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/+layout.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Reports"
-msgstr ""
+msgstr "报告"
 
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -4126,7 +4126,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Setup"
-msgstr ""
+msgstr "设置"
 
 #: src/lib/components/layout/UserMenu.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
@@ -4135,7 +4135,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Account"
-msgstr ""
+msgstr "帐户"
 
 #~ msgid "Patient Record"
 #~ msgstr ""
@@ -4143,11 +4143,11 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Appearance"
-msgstr ""
+msgstr "外观"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Therapy"
-msgstr ""
+msgstr "治疗"
 
 #~ msgid "Data Quality"
 #~ msgstr ""
@@ -5092,18 +5092,18 @@ msgstr ""
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Treatments"
-msgstr ""
+msgstr "治疗"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Identity"
-msgstr ""
+msgstr "身份"
 
 #: src/lib/components/rbac/permission-categories.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/+page.svelte
 msgid "Administration"
-msgstr ""
+msgstr "管理"
 
 #~ msgid "Manage Roles"
 #~ msgstr ""
@@ -5203,7 +5203,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "All permissions"
-msgstr ""
+msgstr "所有权限"
 
 #: src/lib/components/rbac/PermissionSummary.svelte
 msgid "No permissions granted by roles"
@@ -6530,12 +6530,12 @@ msgstr ""
 #: src/lib/components/settings/TokenScopeSelector.svelte
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Platform"
-msgstr ""
+msgstr "平台"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Sharing"
-msgstr ""
+msgstr "共享"
 
 #~ msgid "No entries yet. Click Add to create one."
 #~ msgstr ""
@@ -8151,7 +8151,7 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/steps/TenantIdentity.svelte
 #: src/routes/(unauthenticated)/setup/steps/TenantIdentity.svelte
 msgid "Slug"
-msgstr ""
+msgstr "Slug"
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
@@ -12053,7 +12053,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Link a Discord account to receive alerts and use the Nocturne bot"
@@ -13623,7 +13623,7 @@ msgstr ""
 #: src/lib/components/trackers/CreateTrackersFromLegacyDialog.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Created"
-msgstr ""
+msgstr "已创建"
 
 #~ msgid "Edit Tenant"
 #~ msgstr ""
@@ -14623,7 +14623,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/community/+page.svelte
 msgid "Community"
-msgstr ""
+msgstr "社区"
 
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: ../portal/src/lib/components/features/AuthDemo.svelte
@@ -15254,7 +15254,7 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Targets, basal rates, ratios, and treatment profiles."
-msgstr ""
+msgstr "目标、基础率、比率和治疗概况。"
 
 #~ msgid "Data validation and cleanup settings."
 #~ msgstr ""
@@ -15273,7 +15273,7 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Members, invitations, and public sharing."
-msgstr ""
+msgstr "成员、邀请和公共共享。"
 
 #~ msgid "Get help and connect with the community."
 #~ msgstr ""
@@ -16035,33 +16035,33 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "CGM readings and manual blood glucose entries"
-msgstr ""
+msgstr "CGM读数和手动血糖条目"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Insulin doses, carb entries, and therapy events"
-msgstr ""
+msgstr "胰岛素剂量、碳水化合物条目和治疗事件"
 
 #~ msgid "Device Status"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Pump, CGM, and phone status reports"
-msgstr ""
+msgstr "泵、CGM 和手机状态报告"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Heart rate data from wearables"
-msgstr ""
+msgstr "可穿戴设备的心率数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Daily step counts from activity trackers"
-msgstr ""
+msgstr "活动跟踪器的每日步数"
 
 #~ msgid "Food & Meals"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Food database entries and nutritional information"
-msgstr ""
+msgstr "食物数据库条目和营养信息"
 
 #~ msgid "Statistics"
 #~ msgstr ""
@@ -16080,26 +16080,26 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Basal rates, sensitivity factors, carb ratios, and targets"
-msgstr ""
+msgstr "基础率、敏感性因素、碳水化合物比率和目标"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Alert rules, notification delivery, and history"
-msgstr ""
+msgstr "警报规则、通知发送和历史记录"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Display name, email, and account details"
-msgstr ""
+msgstr "显示姓名、电子邮件和帐户详细信息"
 
 #~ msgid "Create, edit, and delete roles"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create and send invite links"
-msgstr ""
+msgstr "创建并发送邀请链接"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Edit member roles and remove members"
-msgstr ""
+msgstr "编辑会员角色和删除会员"
 
 #~ msgid "Site name, units, and preferences"
 #~ msgstr ""
@@ -16112,15 +16112,15 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create and revoke temporary guest access links"
-msgstr ""
+msgstr "创建和撤销临时访客访问链接"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Read the history of data changes"
-msgstr ""
+msgstr "读取数据更改历史记录"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Configure audit retention and export"
-msgstr ""
+msgstr "配置审核保留和导出"
 
 #~ msgid "Are you sure you want to delete this profile? This action cannot be undone."
 #~ msgstr ""
@@ -19999,7 +19999,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Sleep sessions, stages, and overnight biometrics"
-msgstr ""
+msgstr "睡眠时段、阶段和夜间生物识别"
 
 #: src/lib/components/schedule/TargetRangeCard.svelte
 msgid "Every time block needs a start time."
@@ -22084,7 +22084,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/heart-rate/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Heart rate"
-msgstr ""
+msgstr "心率"
 
 #. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed(0)
 #: src/routes/(authenticated)/reports/idp/+page.svelte
@@ -24823,131 +24823,131 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View glucose readings"
-msgstr ""
+msgstr "查看血糖读数"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove glucose readings"
-msgstr ""
+msgstr "查看、记录和删除血糖读数"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View treatments"
-msgstr ""
+msgstr "查看治疗"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove treatments"
-msgstr ""
+msgstr "查看、记录并删除治疗"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View device status"
-msgstr ""
+msgstr "查看设备状态"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove device status"
-msgstr ""
+msgstr "查看、更新和删除设备状态"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View treatment profile"
-msgstr ""
+msgstr "查看治疗资料"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove treatment profile"
-msgstr ""
+msgstr "查看、更新和删除治疗资料"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View alerts"
-msgstr ""
+msgstr "查看警报"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage alerts"
-msgstr ""
+msgstr "管理警报"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View reports and analytics"
-msgstr ""
+msgstr "查看报告和分析"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View basic account info"
-msgstr ""
+msgstr "查看基本帐户信息"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage sharing settings"
-msgstr ""
+msgstr "管理共享设置"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View heart rate data"
-msgstr ""
+msgstr "查看心率数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove heart rate data"
-msgstr ""
+msgstr "查看、记录和删除心率数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View step count data"
-msgstr ""
+msgstr "查看步数数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove step count data"
-msgstr ""
+msgstr "查看、记录和删除步数数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View sleep data"
-msgstr ""
+msgstr "查看睡眠数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove sleep data"
-msgstr ""
+msgstr "查看、记录和删除睡眠数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View food data"
-msgstr ""
+msgstr "查看食物数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove food data"
-msgstr ""
+msgstr "查看、记录和删除食物数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View all health data (read-only)"
-msgstr ""
+msgstr "查看所有健康数据（只读）"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove all health data"
-msgstr ""
+msgstr "查看、更新和删除所有健康数据"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Send notifications to this device, and mute an alert for yourself from it"
-msgstr ""
+msgstr "向此设备发送通知，并将其静音提醒"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Use this device's alarms: sound, vibration, flashlight, and full-screen alerts"
-msgstr ""
+msgstr "使用此设备的警报：声音、振动、手电筒和全屏警报"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create, edit and delete roles"
-msgstr ""
+msgstr "创建、编辑和删除角色"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Change site name, units and preferences"
-msgstr ""
+msgstr "更改站点名称、单位和首选项"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage public sharing and followers"
-msgstr ""
+msgstr "管理公共共享和关注者"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Full access to all data and settings, including deletion"
-msgstr ""
+msgstr "完全访问所有数据和设置，包括删除"
 
 #. 0: a1cLabel(true)
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Generated reports and data exports, and statistics: time in range, {0} estimates, and averages"
-msgstr ""
+msgstr "生成的报告和数据导出以及统计：范围内的时间、{0}估计和平均值"
 
 #~ msgid "Site Settings"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Covers all the health categories"
-msgstr ""
+msgstr "涵盖所有健康类别"
 
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
@@ -28561,7 +28561,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence an alarm for all members for a time"
-msgstr ""
+msgstr "暂时为所有成员静音"
 
 #~ msgid "Silence Alarms"
 #~ msgstr ""
@@ -30024,7 +30024,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality"
-msgstr ""
+msgstr "数据质量"
 
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "Median glucose in the hours before and after each site change, with the 25th to 75th and 10th to 90th percentile bands"
@@ -32204,61 +32204,61 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Device status"
-msgstr ""
+msgstr "设备状态"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Step count"
-msgstr ""
+msgstr "步数"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Food & meals"
-msgstr ""
+msgstr "食物和膳食"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Treatment profile"
-msgstr ""
+msgstr "治疗资料"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence alarms"
-msgstr ""
+msgstr "静音警报"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage roles"
-msgstr ""
+msgstr "管理角色"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Invite members"
-msgstr ""
+msgstr "邀请会员"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage members"
-msgstr ""
+msgstr "管理会员"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Site settings"
-msgstr ""
+msgstr "网站设置"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage sharing"
-msgstr ""
+msgstr "管理共享"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Guest links"
-msgstr ""
+msgstr "访客链接"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View audit logs"
-msgstr ""
+msgstr "查看审核日志"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage audit settings"
-msgstr ""
+msgstr "管理审核设置"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "All health data"
-msgstr ""
+msgstr "所有健康数据"
 
 #: src/lib/components/ConnectionStatus.svelte
 msgid "Connection error:"
@@ -32314,7 +32314,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/patient/+page.svelte
 msgid "Patient record"
-msgstr ""
+msgstr "患者记录"
 
 #~ msgid "Notifications & trackers"
 #~ msgstr ""
@@ -32325,12 +32325,12 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "Connectors & apps"
-msgstr ""
+msgstr "连接器和应用程序"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Sharing & privacy"
-msgstr ""
+msgstr "共享和隐私"
 
 #~ msgid "Support & community"
 #~ msgstr ""
@@ -35055,7 +35055,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access requests"
-msgstr ""
+msgstr "访问请求"
 
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "Authenticator apps"
@@ -35238,7 +35238,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Audit log"
-msgstr ""
+msgstr "审核日志"
 
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality - Settings - Nocturne"
@@ -37960,86 +37960,86 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "My settings"
-msgstr ""
+msgstr "我的设置"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Your sign-in, your display, and your linked chat accounts."
-msgstr ""
+msgstr "您的登录、您的显示以及链接的聊天帐户。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Profile, passkeys, authenticator apps, recovery codes, and sessions."
-msgstr ""
+msgstr "个人资料、密钥、验证器应用程序、恢复代码和会话。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Theme, units, language, and display preferences."
-msgstr ""
+msgstr "主题、单位、语言和显示首选项。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Link your Discord account to get alerts and data in chat."
-msgstr ""
+msgstr "链接您的 Discord 帐户以在聊天中获取警报和数据。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Settings for this site and the person it monitors."
-msgstr ""
+msgstr "设置该站点及其监控的人员。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Do the guided setup checklist again."
-msgstr ""
+msgstr "再次执行引导设置检查表。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site details"
-msgstr ""
+msgstr "站点详细信息"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "The name and address of this site."
-msgstr ""
+msgstr "此站点的名称和地址。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Details, weight, and timezone history of the person monitored."
-msgstr ""
+msgstr "受监控人员的详细信息、体重和时区历史记录。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Sleep schedule, compression low detection, and data cleanup."
-msgstr ""
+msgstr "睡眠时间表、压缩低检测和数据清理。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Data sources, your connected apps and API keys, and the move from Nightscout."
-msgstr ""
+msgstr "数据源、您连接的应用程序和 API 密钥以及从 Nightscout 的移动。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Who read and changed the data on this site."
-msgstr ""
+msgstr "谁读取和更改了此数据站点。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Settings for every site on this Nocturne server."
-msgstr ""
+msgstr "此 Nocturne 服务器上每个站点的设置。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Identity providers and chat platform settings."
-msgstr ""
+msgstr "身份提供商和聊天平台设置。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "All tenants"
-msgstr ""
+msgstr "所有租户"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "All sites on this server, and platform administrators."
-msgstr ""
+msgstr "此服务器上的所有站点以及平台管理员。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "People who ask to join this server."
-msgstr ""
+msgstr "要求加入此服务器的人员。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Connector cursors"
-msgstr ""
+msgstr "连接器光标"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Sync a connector again from a time you select."
-msgstr ""
+msgstr "从您选择的时间再次同步连接器。"
 
 #~ msgid "Help translate Nocturne into your language."
 #~ msgstr ""
@@ -38089,7 +38089,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Reload the page to try again."
-msgstr ""
+msgstr "重新加载页面以重试。"
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "The number of records from Nightscout, by data type."
@@ -38117,56 +38117,56 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Could not save the site name. Try again."
-msgstr ""
+msgstr "无法保存站点名称。再试一次。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site details - Settings - Nocturne"
-msgstr ""
+msgstr "站点详情-设置-Nocturne"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "The name and address of this Nocturne site"
-msgstr ""
+msgstr "该Nocturne站点的名称和地址"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot see the site details"
-msgstr ""
+msgstr "您无法查看站点详细信息"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Only a site owner or administrator can see and change the site details."
-msgstr ""
+msgstr "只有站点所有者或管理员可以查看和更改站点详细信息。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Could not load the site details"
-msgstr ""
+msgstr "无法加载站点详细信息"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site name"
-msgstr ""
+msgstr "站点名称"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "The name that Nocturne shows for this site."
-msgstr ""
+msgstr "Nocturne 为此站点显示的名称。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot change the name of the demo site."
-msgstr ""
+msgstr "您无法更改演示的名称站点。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Enter a site name."
-msgstr ""
+msgstr "输入站点名称。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site name saved."
-msgstr ""
+msgstr "已保存站点名称。"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Address"
-msgstr ""
+msgstr "地址"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot change the address of a site."
-msgstr ""
+msgstr "您无法更改站点的地址。"
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not save the tenant. Try again."
@@ -38232,15 +38232,15 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "Support"
-msgstr ""
+msgstr "支持"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Get help, tutorials, and diagnostic logs."
-msgstr ""
+msgstr "获取帮助、教程和诊断日志。"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Project links, and help to translate Nocturne."
-msgstr ""
+msgstr "项目链接，并帮助翻译Nocturne。"
 
 #: src/routes/(authenticated)/community/+page.svelte
 msgid "Community - Nocturne"

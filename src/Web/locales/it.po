@@ -1289,7 +1289,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/integrations/discord/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "<0/> Save"
-msgstr ""
+msgstr "<0/> Salva"
 
 #: ../portal/src/routes/faq/+page.svelte
 #: src/lib/components/profile/ProfileEditDialog.svelte
@@ -3211,7 +3211,7 @@ msgstr ""
 #: src/lib/setup-hub/items.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Alerts"
-msgstr ""
+msgstr "Avvisi"
 
 #~ msgid "Sharing & Privacy"
 #~ msgstr ""
@@ -3895,7 +3895,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/sleep/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Sleep"
-msgstr ""
+msgstr "Sonno"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/alerts/alert-labels.svelte.ts
@@ -4079,7 +4079,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/+layout.svelte
 #: src/routes/(authenticated)/reports/+page.svelte
 msgid "Reports"
-msgstr ""
+msgstr "Rapporti"
 
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -4126,7 +4126,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Setup"
-msgstr ""
+msgstr "Impostazione"
 
 #: src/lib/components/layout/UserMenu.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
@@ -4135,7 +4135,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/account/+page.svelte
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Account"
-msgstr ""
+msgstr "Account"
 
 #~ msgid "Patient Record"
 #~ msgstr ""
@@ -4143,11 +4143,11 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Appearance"
-msgstr ""
+msgstr "Aspetto"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Therapy"
-msgstr ""
+msgstr "Terapia"
 
 #~ msgid "Data Quality"
 #~ msgstr ""
@@ -5092,18 +5092,18 @@ msgstr ""
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/ImportProgress.svelte
 msgid "Treatments"
-msgstr ""
+msgstr "Trattamenti"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Identity"
-msgstr ""
+msgstr "Identità"
 
 #: src/lib/components/rbac/permission-categories.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/+page.svelte
 msgid "Administration"
-msgstr ""
+msgstr "Amministrazione"
 
 #~ msgid "Manage Roles"
 #~ msgstr ""
@@ -5203,7 +5203,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "All permissions"
-msgstr ""
+msgstr "Tutti i permessi"
 
 #: src/lib/components/rbac/PermissionSummary.svelte
 msgid "No permissions granted by roles"
@@ -6530,12 +6530,12 @@ msgstr ""
 #: src/lib/components/settings/TokenScopeSelector.svelte
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Platform"
-msgstr ""
+msgstr "Piattaforma"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/setup-hub/items.svelte.ts
 msgid "Sharing"
-msgstr ""
+msgstr "Condivisione"
 
 #~ msgid "No entries yet. Click Add to create one."
 #~ msgstr ""
@@ -8151,7 +8151,7 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/steps/TenantIdentity.svelte
 #: src/routes/(unauthenticated)/setup/steps/TenantIdentity.svelte
 msgid "Slug"
-msgstr ""
+msgstr "Slug"
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(unauthenticated)/setup/steps/AccountCreation.svelte
@@ -12053,7 +12053,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Discord"
-msgstr ""
+msgstr "Discord"
 
 #: src/routes/(authenticated)/alerts/+page.svelte
 msgid "Link a Discord account to receive alerts and use the Nocturne bot"
@@ -13623,7 +13623,7 @@ msgstr ""
 #: src/lib/components/trackers/CreateTrackersFromLegacyDialog.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Created"
-msgstr ""
+msgstr "Creato"
 
 #~ msgid "Edit Tenant"
 #~ msgstr ""
@@ -14623,7 +14623,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/community/+page.svelte
 msgid "Community"
-msgstr ""
+msgstr "Comunità"
 
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: ../portal/src/lib/components/features/AuthDemo.svelte
@@ -15254,7 +15254,7 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Targets, basal rates, ratios, and treatment profiles."
-msgstr ""
+msgstr "Obiettivi, velocità basali, rapporti e profili di trattamento."
 
 #~ msgid "Data validation and cleanup settings."
 #~ msgstr ""
@@ -15273,7 +15273,7 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Members, invitations, and public sharing."
-msgstr ""
+msgstr "Membri, inviti e condivisione pubblica."
 
 #~ msgid "Get help and connect with the community."
 #~ msgstr ""
@@ -16035,33 +16035,33 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "CGM readings and manual blood glucose entries"
-msgstr ""
+msgstr "Letture CGM e immissioni manuali della glicemia"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Insulin doses, carb entries, and therapy events"
-msgstr ""
+msgstr "Dosi di insulina, voci di carboidrati e terapia eventi"
 
 #~ msgid "Device Status"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Pump, CGM, and phone status reports"
-msgstr ""
+msgstr "Rapporti sullo stato di pompa, CGM e telefono"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Heart rate data from wearables"
-msgstr ""
+msgstr "Dati sulla frequenza cardiaca da dispositivi indossabili"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Daily step counts from activity trackers"
-msgstr ""
+msgstr "Conteggio dei passi giornalieri dai rilevatori di attività"
 
 #~ msgid "Food & Meals"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Food database entries and nutritional information"
-msgstr ""
+msgstr "Voci del database alimentare e informazioni nutrizionali"
 
 #~ msgid "Statistics"
 #~ msgstr ""
@@ -16080,26 +16080,26 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Basal rates, sensitivity factors, carb ratios, and targets"
-msgstr ""
+msgstr "Velocità basale, fattori di sensibilità, rapporti carboidrati e obiettivi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Alert rules, notification delivery, and history"
-msgstr ""
+msgstr "Regole di avviso, consegna delle notifiche e cronologia"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Display name, email, and account details"
-msgstr ""
+msgstr "Nome visualizzato, e-mail e dettagli dell'account"
 
 #~ msgid "Create, edit, and delete roles"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create and send invite links"
-msgstr ""
+msgstr "Crea e invia invito links"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Edit member roles and remove members"
-msgstr ""
+msgstr "Modifica ruoli membro e rimuovi membri"
 
 #~ msgid "Site name, units, and preferences"
 #~ msgstr ""
@@ -16112,15 +16112,15 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create and revoke temporary guest access links"
-msgstr ""
+msgstr "Crea e revoca collegamenti temporanei di accesso ospite"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Read the history of data changes"
-msgstr ""
+msgstr "Leggi la cronologia delle modifiche dei dati"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Configure audit retention and export"
-msgstr ""
+msgstr "Configura la conservazione e l'esportazione dell'audit"
 
 #~ msgid "Are you sure you want to delete this profile? This action cannot be undone."
 #~ msgstr ""
@@ -19999,7 +19999,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Sleep sessions, stages, and overnight biometrics"
-msgstr ""
+msgstr "Sessioni di sonno, fasi e dati biometrici notturni"
 
 #: src/lib/components/schedule/TargetRangeCard.svelte
 msgid "Every time block needs a start time."
@@ -22084,7 +22084,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/heart-rate/+page.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 msgid "Heart rate"
-msgstr ""
+msgstr "Frequenza cardiaca"
 
 #. 0: insulinStats?.totalBasalPerDay?.toFixed(1) ?? "--"; 1: basalPct.toFixed(0)
 #: src/routes/(authenticated)/reports/idp/+page.svelte
@@ -24823,131 +24823,131 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View glucose readings"
-msgstr ""
+msgstr "Visualizza letture glicemiche"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove glucose readings"
-msgstr ""
+msgstr "Visualizza, registra e rimuovi letture glicemiche"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View treatments"
-msgstr ""
+msgstr "Visualizza trattamenti"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove treatments"
-msgstr ""
+msgstr "Visualizza, registra e rimuovere i trattamenti"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View device status"
-msgstr ""
+msgstr "Visualizza stato del dispositivo"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove device status"
-msgstr ""
+msgstr "Visualizza, aggiorna e rimuovi lo stato del dispositivo"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View treatment profile"
-msgstr ""
+msgstr "Visualizza profilo di trattamento"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove treatment profile"
-msgstr ""
+msgstr "Visualizza, aggiorna e rimuovi profilo di trattamento"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View alerts"
-msgstr ""
+msgstr "Visualizza avvisi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage alerts"
-msgstr ""
+msgstr "Gestisci avvisi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View reports and analytics"
-msgstr ""
+msgstr "Visualizza report e analisi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View basic account info"
-msgstr ""
+msgstr "Visualizza informazioni di base sull'account"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage sharing settings"
-msgstr ""
+msgstr "Gestisci impostazioni di condivisione"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View heart rate data"
-msgstr ""
+msgstr "Visualizza dati sulla frequenza cardiaca"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove heart rate data"
-msgstr ""
+msgstr "Visualizza, registra e rimuovi i dati sulla frequenza cardiaca"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View step count data"
-msgstr ""
+msgstr "Visualizza dati sul conteggio dei passi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove step count data"
-msgstr ""
+msgstr "Visualizza, registra e rimuovi i dati sul conteggio dei passi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View sleep data"
-msgstr ""
+msgstr "Visualizza dati sul sonno"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove sleep data"
-msgstr ""
+msgstr "Visualizza, registra e rimuovi i dati sul sonno"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View food data"
-msgstr ""
+msgstr "Visualizza cibo dati"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, record and remove food data"
-msgstr ""
+msgstr "Visualizza, registra e rimuovi i dati alimentari"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View all health data (read-only)"
-msgstr ""
+msgstr "Visualizza tutti i dati sanitari (sola lettura)"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View, update and remove all health data"
-msgstr ""
+msgstr "Visualizza, aggiorna e rimuovi tutti i dati sanitari"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Send notifications to this device, and mute an alert for yourself from it"
-msgstr ""
+msgstr "Invia notifiche a questo dispositivo e disattiva un avviso per te stesso da esso"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Use this device's alarms: sound, vibration, flashlight, and full-screen alerts"
-msgstr ""
+msgstr "Utilizza gli allarmi di questo dispositivo: suono, vibrazione, torcia e schermo intero avvisi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Create, edit and delete roles"
-msgstr ""
+msgstr "Crea, modifica ed elimina ruoli"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Change site name, units and preferences"
-msgstr ""
+msgstr "Cambia nome, unità e preferenze del sito"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage public sharing and followers"
-msgstr ""
+msgstr "Gestisci condivisione pubblica e follower"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Full access to all data and settings, including deletion"
-msgstr ""
+msgstr "Accesso completo a tutti i dati e le impostazioni, inclusa la cancellazione"
 
 #. 0: a1cLabel(true)
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Generated reports and data exports, and statistics: time in range, {0} estimates, and averages"
-msgstr ""
+msgstr "Rapporti generati, esportazioni di dati e statistiche: tempo nell'intervallo, stime {0} e medie"
 
 #~ msgid "Site Settings"
 #~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Covers all the health categories"
-msgstr ""
+msgstr "Copre tutte le categorie sanitarie"
 
 #: src/lib/components/alerts/DndPanel.svelte
 #: src/routes/(authenticated)/alerts/dnd/+page.svelte
@@ -28561,7 +28561,7 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence an alarm for all members for a time"
-msgstr ""
+msgstr "Silenzia un allarme per tutti i membri per un certo periodo"
 
 #~ msgid "Silence Alarms"
 #~ msgstr ""
@@ -30024,7 +30024,7 @@ msgstr ""
 #: src/routes/(authenticated)/reports/comparison/ComparisonReport.svelte
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality"
-msgstr ""
+msgstr "Dati qualità"
 
 #: src/routes/(authenticated)/reports/site-change-impact/+page.svelte
 msgid "Median glucose in the hours before and after each site change, with the 25th to 75th and 10th to 90th percentile bands"
@@ -32204,61 +32204,61 @@ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Device status"
-msgstr ""
+msgstr "Stato dispositivo"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "Step count"
-msgstr ""
+msgstr "Conteggio passi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Food & meals"
-msgstr ""
+msgstr "Cibo e pasti"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Treatment profile"
-msgstr ""
+msgstr "Profilo trattamento"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Silence alarms"
-msgstr ""
+msgstr "Silenzia allarmi"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage roles"
-msgstr ""
+msgstr "Gestisci ruoli"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Invite members"
-msgstr ""
+msgstr "Invita membri"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage members"
-msgstr ""
+msgstr "Gestisci membri"
 
 #: src/lib/constants/scope-labels.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Site settings"
-msgstr ""
+msgstr "Impostazioni sito"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage sharing"
-msgstr ""
+msgstr "Gestisci condivisione"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Guest links"
-msgstr ""
+msgstr "Link ospiti"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "View audit logs"
-msgstr ""
+msgstr "Visualizza registri di controllo"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage audit settings"
-msgstr ""
+msgstr "Gestisci impostazioni di controllo"
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "All health data"
-msgstr ""
+msgstr "Tutti i dati sanitari"
 
 #: src/lib/components/ConnectionStatus.svelte
 msgid "Connection error:"
@@ -32314,7 +32314,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/patient/+page.svelte
 msgid "Patient record"
-msgstr ""
+msgstr "Record paziente"
 
 #~ msgid "Notifications & trackers"
 #~ msgstr ""
@@ -32325,12 +32325,12 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/connectors/+page.svelte
 msgid "Connectors & apps"
-msgstr ""
+msgstr "Connettori e app"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Sharing & privacy"
-msgstr ""
+msgstr "Condivisione e privacy"
 
 #~ msgid "Support & community"
 #~ msgstr ""
@@ -35055,7 +35055,7 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access requests"
-msgstr ""
+msgstr "Richieste di accesso"
 
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "Authenticator apps"
@@ -35238,7 +35238,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Audit log"
-msgstr ""
+msgstr "Registro di controllo"
 
 #: src/routes/(authenticated)/settings/data-quality/+page.svelte
 msgid "Data quality - Settings - Nocturne"
@@ -37960,86 +37960,86 @@ msgstr ""
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "My settings"
-msgstr ""
+msgstr "Le mie impostazioni"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Your sign-in, your display, and your linked chat accounts."
-msgstr ""
+msgstr "Il tuo accesso, il tuo display e i tuoi account di chat collegati."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Profile, passkeys, authenticator apps, recovery codes, and sessions."
-msgstr ""
+msgstr "Profilo, passkey, app di autenticazione, codici di ripristino e sessioni."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Theme, units, language, and display preferences."
-msgstr ""
+msgstr "Tema, unità, lingua e preferenze di visualizzazione."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Link your Discord account to get alerts and data in chat."
-msgstr ""
+msgstr "Collega il tuo account Discord per ricevere avvisi e dati nella chat."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Settings for this site and the person it monitors."
-msgstr ""
+msgstr "Impostazioni per questo sito e la persona che monitora."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Do the guided setup checklist again."
-msgstr ""
+msgstr "Esegui nuovamente la checklist di configurazione guidata."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site details"
-msgstr ""
+msgstr "Dettagli sito"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "The name and address of this site."
-msgstr ""
+msgstr "Il nome e l'indirizzo di questo sito."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Details, weight, and timezone history of the person monitored."
-msgstr ""
+msgstr "Dettagli, peso e cronologia del fuso orario della persona monitorata."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Sleep schedule, compression low detection, and data cleanup."
-msgstr ""
+msgstr "Programmazione del sonno, rilevamento di compressione bassa e pulizia dei dati."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Data sources, your connected apps and API keys, and the move from Nightscout."
-msgstr ""
+msgstr "Origini dati, app connesse e chiavi API e spostamento da Nightscout."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Who read and changed the data on this site."
-msgstr ""
+msgstr "Chi ha letto e modificato i dati su questo sito."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Settings for every site on this Nocturne server."
-msgstr ""
+msgstr "Impostazioni per ogni sito su questo server Nocturne."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Identity providers and chat platform settings."
-msgstr ""
+msgstr "Provider di identità e impostazioni della piattaforma di chat."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "All tenants"
-msgstr ""
+msgstr "Tutti i tenant"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "All sites on this server, and platform administrators."
-msgstr ""
+msgstr "Tutti i siti su questo server e amministratori della piattaforma."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "People who ask to join this server."
-msgstr ""
+msgstr "Le persone che chiedono di unirsi a questo server."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Connector cursors"
-msgstr ""
+msgstr "Cursori del connettore"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Sync a connector again from a time you select."
-msgstr ""
+msgstr "Sincronizza nuovamente un connettore dall'orario selezionato."
 
 #~ msgid "Help translate Nocturne into your language."
 #~ msgstr ""
@@ -38089,7 +38089,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Reload the page to try again."
-msgstr ""
+msgstr "Ricarica la pagina per riprovare."
 
 #: src/routes/(authenticated)/settings/migration/NightscoutTransitionStatus.svelte
 msgid "The number of records from Nightscout, by data type."
@@ -38117,56 +38117,56 @@ msgstr ""
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Could not save the site name. Try again."
-msgstr ""
+msgstr "Impossibile salvare il nome del sito. Riprova."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site details - Settings - Nocturne"
-msgstr ""
+msgstr "Dettagli sito - Impostazioni - Nocturne"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "The name and address of this Nocturne site"
-msgstr ""
+msgstr "Il nome e l'indirizzo di questo sito Nocturne"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot see the site details"
-msgstr ""
+msgstr "Non puoi vedere i dettagli del sito"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Only a site owner or administrator can see and change the site details."
-msgstr ""
+msgstr "Solo il proprietario o l'amministratore del sito può vedere e modificare i dettagli del sito."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Could not load the site details"
-msgstr ""
+msgstr "Impossibile caricare i dettagli del sito"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site name"
-msgstr ""
+msgstr "Nome del sito"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "The name that Nocturne shows for this site."
-msgstr ""
+msgstr "Il nome mostrato da Nocturne per questo sito."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot change the name of the demo site."
-msgstr ""
+msgstr "Non puoi cambiare il nome del sito demo."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Enter a site name."
-msgstr ""
+msgstr "Invio un nome del sito."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site name saved."
-msgstr ""
+msgstr "Nome del sito salvato."
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Address"
-msgstr ""
+msgstr "Indirizzo"
 
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "You cannot change the address of a site."
-msgstr ""
+msgstr "Non è possibile modificare l'indirizzo di un sito."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not save the tenant. Try again."
@@ -38232,15 +38232,15 @@ msgstr ""
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "Support"
-msgstr ""
+msgstr "Supporto"
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Get help, tutorials, and diagnostic logs."
-msgstr ""
+msgstr "Ottieni aiuto, tutorial e registri diagnostici."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Project links, and help to translate Nocturne."
-msgstr ""
+msgstr "Link di progetti e aiuto per tradurre Nocturne."
 
 #: src/routes/(authenticated)/community/+page.svelte
 msgid "Community - Nocturne"
