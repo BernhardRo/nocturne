@@ -13,10 +13,12 @@
     time,
   } from "#lib/utils/formatting.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.js";
-  import { entrySummary } from "#lib/utils/entry-summary.js";
-  import type { BolusCalculation, MealPeriod } from "#lib/api/index.js";
+  import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
+  import type { BolusCalculation } from "#lib/api/index.js";
+  import type { MealPeriod } from "@nocturne/charts/core";
   import { CalculationType } from "#lib/api/index.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
   import { getAll as getBolusCalculations } from "#lib/api/generated/bolusCalculations.generated.remote.js";
   import { carbMarkerName } from "../meal-period-labels.svelte";
@@ -101,10 +103,8 @@
   const treatmentSummary = $derived.by(() => {
     const parts: string[] = [];
     if (bolusInsulin != null) {
-      let bolusText = `${formatInsulinDisplay(bolusInsulin)}U`;
-      if (bolusType) bolusText += ` ${bolusType}`;
-      else bolusText += " bolus";
-      parts.push(bolusText);
+      const units = formatInsulinDisplay(bolusInsulin);
+      parts.push(bolusType ? `${units}U ${bolusType}` : `${units}U bolus`);
     }
     if (carbGrams != null) {
       let carbText = `${formatCarbDisplay(carbGrams)}g carbs`;
@@ -323,7 +323,7 @@
                 </div>
               </div>
               <Badge variant={category.badge}>
-                {category.name}
+                {entryCategoryName(record.kind)}
               </Badge>
             </Item>
           {/each}

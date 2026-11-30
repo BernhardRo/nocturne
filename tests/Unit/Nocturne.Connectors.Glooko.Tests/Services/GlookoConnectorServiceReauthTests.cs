@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -158,6 +159,34 @@ public class GlookoConnectorServiceReauthTests
         result.ItemsSynced[SyncDataType.StateSpans].Should().Be(2);
     }
 
+    /// <summary>
+    /// Glooko drops a session long before the 24-hour cache entry for it expires, and then answers
+    /// with its sign-in page or a 401. The run has to sign in again rather than fail every scheduled
+    /// sync until the cache entry lapses.
+    /// </summary>
+    [Theory]
+    [InlineData(true, ExpiredSessionAnswer.SignInPage)]
+    [InlineData(true, ExpiredSessionAnswer.Unauthorized)]
+    [InlineData(false, ExpiredSessionAnswer.SignInPage)]
+    [InlineData(false, ExpiredSessionAnswer.Unauthorized)]
+    public async Task SyncDataAsync_WhenTheCachedSessionHasExpired_ReauthenticatesAndRecovers(
+        bool useV3Api, ExpiredSessionAnswer answer)
+    {
+        var tokenProvider = new StaticGlookoTokenProvider();
+        var handler = new GlookoEndpointHandler(expiredFirstSession: answer);
+        var service = GlookoSyncHarness.Service(handler, tokenProvider: tokenProvider);
+
+        var result = await service.SyncDataAsync(
+            SingleChunkRequest(SyncDataType.StateSpans, SyncDataType.TempBasals),
+            GlookoSyncHarness.Config(useV3Api), CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        result.Errors.Should().BeEmpty();
+        tokenProvider.AcquireCount.Should().Be(2, "the expired session should trigger exactly one re-auth");
+        handler.ExpiredRequests.Should().Be(1,
+            "the same request with the same cookie cannot succeed, so it is not retried before signing in");
+    }
+
     // ── Test infrastructure ─────────────────────────────────────────────
 
     private static SyncRequest SingleChunkRequest(params SyncDataType[] dataTypes) => new()
@@ -182,8 +211,8 @@ public class GlookoConnectorServiceReauthTests
             new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
             NullLogger<GlookoConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
-            Mock.Of<IRateLimitingStrategy>(),
-            tokenProvider);
+            tokenProvider,
+            endpointPause: TimeSpan.Zero);
 
     /// <summary>
     /// Token provider that returns a session cookie plus a <c>UserData</c> metadata blob whose
@@ -201,7 +230,7 @@ public class GlookoConnectorServiceReauthTests
                 new HttpClient(),
                 new ConnectorTokenCache(),
                 new ConnectorServerResolver<GlookoConnectorConfiguration>(null, null, null),
-                new FakeTenantAccessor(),
+                ResolvedTenant.Accessor(),
                 NullLogger<GlookoAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>())
         {
@@ -224,14 +253,6 @@ public class GlookoConnectorServiceReauthTests
 
             return Task.FromResult<(string?, DateTime, IReadOnlyDictionary<string, string>?)>(
                 ("_logbook-web_session=sess", DateTime.UtcNow.AddHours(1), metadata));
-        }
-
-        private sealed class FakeTenantAccessor : Nocturne.Core.Contracts.Multitenancy.ITenantAccessor
-        {
-            public bool IsResolved => true;
-            public Guid TenantId => Guid.Empty;
-            public Nocturne.Core.Contracts.Multitenancy.TenantContext? Context => null;
-            public void SetTenant(Nocturne.Core.Contracts.Multitenancy.TenantContext context) { }
         }
     }
 

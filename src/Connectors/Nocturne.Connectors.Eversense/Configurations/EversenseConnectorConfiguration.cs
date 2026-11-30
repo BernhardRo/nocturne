@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Eversense.Configurations;
 
@@ -9,16 +10,18 @@ namespace Nocturne.Connectors.Eversense.Configurations;
     ServiceNames.EversenseConnector,
     "EVERSENSE",
     "ConnectSource.Eversense",
-    "eversense-connector",
+    DataSources.EversenseConnector,
     "eversense",
     ConnectorCategory.Cgm,
     "Connect to Eversense Now",
     "Eversense",
     SupportsHistoricalSync = true,
-    MaxHistoricalDays = EversenseConnectorConfiguration.MaxHistoryDays,
+    HistoryReachUnit = HistoryReachUnit.Days,
+    HistoryReachAmount = EversenseConnectorConfiguration.MaxHistoryDays,
     SupportsManualSync = true,
     SupportedDataTypes = [SyncDataType.Glucose],
-    SensorReadingIntervalSeconds = 300
+    SensorReadingIntervalSeconds = 300,
+    LegacyIdPrefix = "eversense"
 )]
 public class EversenseConnectorConfiguration : BaseConnectorConfiguration
 {

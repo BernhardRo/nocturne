@@ -164,6 +164,48 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == meal), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>
+    /// A create that updated a record already stored (a client's resend, the v1 PUT create fallback,
+    /// a connector republish) is announced as the update it is: write-back then looks for the copy
+    /// upstream holds before writing, as for any edit, where the create's POST would store a second
+    /// copy beside one held under another form.
+    /// </summary>
+    [Fact]
+    public async Task CreateTreatmentsAsync_AnnouncesATreatmentThatUpdatedAStoredRecordAsAnUpdate()
+    {
+        var inserted = new Treatment { Id = "new" };
+        var reuploaded = new Treatment { Id = "resent" };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((_, _, _, landed) =>
+            {
+                landed!.Add(new StoredTreatment.Unnamed(inserted));
+                landed.Add(new StoredTreatment.Unnamed(reuploaded) { Updated = true });
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([inserted, reuploaded], 0));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment(), new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnCreatedAsync(
+            It.Is<IReadOnlyList<Treatment>>(announced => announced.Single() == inserted), It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnUpdatedAsync(reuploaded, It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnUpdatedAsync(inserted, It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenEveryTreatmentUpdatedAStoredRecord_AnnouncesNoCreate()
+    {
+        var reuploaded = new Treatment { Id = "resent" };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?>((_, _, _, landed) =>
+                landed!.Add(new StoredTreatment.Unnamed(reuploaded) { Updated = true }))
+            .ReturnsAsync(new BulkWrite<Treatment>([reuploaded], 0));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        _mockEvents.Verify(x => x.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()), Times.Never);
+        _mockEvents.Verify(x => x.OnUpdatedAsync(reuploaded, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task CreateTreatmentsAsync_WhenNothingWasStored_AnnouncesNothing()
     {
@@ -260,6 +302,18 @@ public class TreatmentServiceTests
     }
 
     [Fact]
+    public async Task UpdateTreatmentAsync_ThatLeavesTheTreatmentDeleted_PublishesItsDelete()
+    {
+        var deleted = new Treatment { Id = "id", EventType = "Correction Bolus", IsValid = false };
+        _mockStore.Setup(x => x.UpdateAsync("id", It.IsAny<Treatment>(), It.IsAny<CancellationToken>())).ReturnsAsync(deleted);
+
+        await _treatmentService.UpdateTreatmentAsync("id", new Treatment { IsValid = false }, CancellationToken.None);
+
+        _mockEvents.Verify(x => x.OnDeletedAsync(deleted, It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
     public async Task UpdateTreatmentAsync_WhenNotFound_ShouldNotPublish()
     {
         _mockStore.Setup(x => x.UpdateAsync("x", It.IsAny<Treatment>(), It.IsAny<CancellationToken>())).ReturnsAsync((Treatment?)null);
@@ -307,14 +361,21 @@ public class TreatmentServiceTests
         result.Should().Be(5);
     }
 
+    private void StoreEditsWith(string id, Treatment? stored) =>
+        _mockStore
+            .Setup(x => x.EditAsync(
+                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), It.IsAny<CancellationToken>()))
+            .Returns<string, Func<Treatment, CancellationToken, Task<TreatmentEdit>>, CancellationToken>(
+                async (_, write, ct) => stored is null ? null : (await write(stored, ct)).Served);
+
     [Fact]
     public async Task PatchTreatmentAsync_WhenExists_AppliesPatchAndDecomposes()
     {
-        // GetForUpdateAsync re-keys the record to its upsert key (a synthetic legacy id here); the
+        // EditAsync re-keys the record to its upsert key (a synthetic legacy id here); the
         // served form reads back under the id every read serves.
         var existing = new Treatment { Id = "syn-abc", Mills = 1000, EventType = "Note", Notes = "old" };
         var served = new Treatment { Id = "01a1203c38ea7808a510f88b", Mills = 1000, EventType = "Note", Notes = "updated" };
-        _mockStore.Setup(x => x.GetForUpdateAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        StoreEditsWith("t1", existing);
         _mockStore.Setup(x => x.GetByIdAsync("syn-abc", It.IsAny<CancellationToken>())).ReturnsAsync(served);
         Treatment? decomposed = null;
         _mockDecomposer.Setup(x => x.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
@@ -330,14 +391,14 @@ public class TreatmentServiceTests
         result.Should().BeSameAs(served, "the response carries the id reads serve, not the upsert key");
         _mockDecomposer.Verify(x => x.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
         _mockEvents.Verify(x => x.OnUpdatedAsync(served, It.IsAny<CancellationToken>()), Times.Once);
-        _mockStore.Verify(x => x.GetForUpdateAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _mockStore.Verify(x => x.EditAsync(It.IsAny<string>(), It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task PatchTreatmentAsync_WhenReadBackMisses_ReturnsTheMergedRecord()
     {
         var existing = new Treatment { Id = "syn-abc", Mills = 1000, EventType = "Note", Notes = "old" };
-        _mockStore.Setup(x => x.GetForUpdateAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync(existing);
+        StoreEditsWith("t1", existing);
         _mockStore.Setup(x => x.GetByIdAsync("syn-abc", It.IsAny<CancellationToken>())).ReturnsAsync((Treatment?)null);
         _mockDecomposer.Setup(x => x.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DecompositionResult());
@@ -365,7 +426,7 @@ public class TreatmentServiceTests
             Origin = V4Models.TempBasalOrigin.Algorithm,
             App = "loop://Test Phone",
         });
-        _mockStore.Setup(x => x.GetForUpdateAsync("tb1", It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        StoreEditsWith("tb1", stored);
         Treatment? decomposed = null;
         _mockDecomposer.Setup(x => x.DecomposeAsync(It.IsAny<Treatment>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback<Treatment, WriteOrigin, CancellationToken>((t, _, _) => decomposed = t)
@@ -382,7 +443,7 @@ public class TreatmentServiceTests
     [Fact]
     public async Task PatchTreatmentAsync_WhenNotFound_ReturnsNull()
     {
-        _mockStore.Setup(x => x.GetForUpdateAsync("x", It.IsAny<CancellationToken>())).ReturnsAsync((Treatment?)null);
+        StoreEditsWith("x", null);
 
         var patchJson = JsonSerializer.Deserialize<JsonElement>("{\"notes\":\"updated\"}");
         var result = await _treatmentService.PatchTreatmentAsync("x", patchJson, CancellationToken.None);

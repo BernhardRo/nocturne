@@ -1,21 +1,23 @@
 <script lang="ts">
 	import { Key } from '@nocturne/ui/keys';
+	import { useModifierKey } from '@nocturne/ui/modifier-key';
 	import type { Food } from '#lib/api/index.js';
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import { DEFAULT_PORTION, DEFAULT_GI, FoodFields } from '#lib/components/food/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { PaintedMoment, SubmitButton, toastSaved } from '#lib/forms/index.js';
+	import { PaintedMoment, SubmitButton, toastSaved, useToastSubmission } from '#lib/forms/index.js';
 	import { getFoodState } from './food-context.js';
 
 	interface Props {
-		/** Resolves to the created food, or null when the create failed. */
-		onadd: (food: Food) => Promise<Food | null>;
+		/** Rejects when the create fails. */
+		onadd: (food: Food) => Promise<unknown>;
 		onclose: () => void;
 	}
 
 	const { onadd, onclose }: Props = $props();
 	const foodState = getFoodState();
+	const modifier = useModifierKey();
 
 	function emptyDraft(): Food {
 		return {
@@ -36,11 +38,11 @@
 	let draft = $state<Food>(emptyDraft());
 	let nameInput: HTMLInputElement | null = $state(null);
 
-	let saving = $state(false);
+	const adding = useToastSubmission('Failed to create food');
 	/** Foods added through "Save & add another"; the composer stays open to show them land. */
 	let addedAnother = $state(0);
 	const canSave = $derived(
-		!saving && !!draft.name && draft.carbs !== undefined && !!draft.portion
+		!adding.busy && !!draft.name && draft.carbs !== undefined && !!draft.portion
 	);
 
 	$effect(() => {
@@ -51,14 +53,7 @@
 		// The add is awaited and the buttons disabled meanwhile: a second click
 		// through an in-flight create would otherwise add the food twice.
 		if (!canSave) return;
-		saving = true;
-		let created: Food | null;
-		try {
-			created = await onadd(draft);
-		} finally {
-			saving = false;
-		}
-		if (!created) return;
+		if (!(await adding.run(() => onadd(draft)))) return;
 		if (addAnother) {
 			addedAnother++;
 			const keepPortion = draft.portion;
@@ -111,7 +106,7 @@
 		</div>
 		<span class="font-semibold text-sm">Add food</span>
 		<span class="text-muted-foreground text-xs">
-			Tab through fields · Enter to save · ⌘+Enter to save and add another · Esc to close
+			Tab through fields · Enter to save · {modifier.label}+Enter to save and add another · Esc to close
 		</span>
 		<Button type="button" variant="ghost" size="icon-sm" class="ml-auto" onclick={onclose}><X class="h-3.5 w-3.5" /></Button>
 	</div>
@@ -121,7 +116,7 @@
 			<div class="flex items-center gap-2">
 				<PaintedMoment count={addedAnother} artwork="apple" class="text-xs text-muted-foreground">Added</PaintedMoment>
 				<Button type="submit" variant="outline" size="sm" disabled={!canSave}>Save</Button>
-				<SubmitButton type="button" size="sm" saved={addedAnother} disabled={!canSave} onclick={() => submit(true)}>Save & add another <span class="ml-1 text-xs opacity-60">⌘+Enter</span></SubmitButton>
+				<SubmitButton type="button" size="sm" saved={addedAnother} disabled={!canSave} onclick={() => submit(true)}>Save & add another <span class="ml-1 text-xs opacity-60">{modifier.label}+Enter</span></SubmitButton>
 			</div>
 		{/snippet}
 	</FoodFields>

@@ -10,13 +10,17 @@ public class GlookoConnectorInstaller()
     : ConnectorInstaller<GlookoConnectorConfiguration, GlookoConnectorService, GlookoAuthTokenProvider>(
         new ConnectorOptions
         {
-            ConnectorName = "Glooko",
             Timeout = TimeSpan.FromMinutes(5),
             ConnectTimeout = TimeSpan.FromSeconds(15),
             AddResilience = true,
         })
 {
     /// <inheritdoc />
-    protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config) =>
+    protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config)
+    {
         services.AddConnectorCredentialVerifier<GlookoCredentialVerifier>();
+        services.AddHttpClient(GlookoAuthTokenProvider.RegionLookupClientName)
+            .ConfigureConnectorClient(
+                null, userAgent: GlookoConstants.UserAgent, timeout: GlookoConstants.RegionLookupTimeout);
+    }
 }

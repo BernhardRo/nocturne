@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -12,9 +13,13 @@ namespace Nocturne.Infrastructure.Data.Services.Deduplication;
 /// <summary>
 /// Keeps the current tenant's duplicate groups right after insert-time linking: merges the groups it
 /// left apart, moves misplaced state span primaries, prunes groups that never gained a second record,
-/// and audits the stored duplicate flags against the links.
+/// and audits the stored duplicate flags against the links. A reconcile batch and an audit announce the
+/// types whose shown copy they changed once their changes commit (<see cref="RepickAnnouncement"/>).
 /// </summary>
-public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILogger<DuplicateReconciler> logger)
+public sealed class DuplicateReconciler(
+    INocturneDbContextFactory contexts,
+    ILogger<DuplicateReconciler> logger,
+    IRecordChangePublisher? changes = null)
     : IDuplicateReconciler
 {
     /// <summary>
@@ -55,6 +60,17 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
 
         public void AddCriteria(MatchCriteria criteria) => Criteria.Add(criteria);
     }
+
+    /// <summary>
+    /// What the wide pass keeps of one root's partners. A pair merges only when each root has exactly
+    /// one, so a second distinct partner is recorded as <see cref="Many"/> and nothing more: keeping
+    /// every partner grows with the square of a run of same-value groups inside one wide window, which
+    /// a source that re-inserts its records on every sync builds by the hundred thousand.
+    /// </summary>
+    /// <param name="Partner">The one partner root seen, while <see cref="Many"/> is false.</param>
+    /// <param name="OffsetMillis">The smallest offset seen between the two roots' primaries.</param>
+    /// <param name="Many">Whether a second distinct partner was seen.</param>
+    private readonly record struct WidePartner(Guid Partner, long OffsetMillis, bool Many);
 
     /// <summary>
     /// True when any canonical beneath one root exactly matches any canonical beneath the other.
@@ -186,20 +202,31 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
     {
         await using var db = await contexts.CreateAsync(ct);
         var drift = new List<DuplicateFlagDrift>();
-        foreach (var recordType in DeduplicatedRecordTypes)
+        var repickedTypes = new HashSet<RecordType>();
+        try
         {
-            int flagged = 0, unflagged = 0, repaired = 0;
-            await foreach (var page in DuplicateGroupPrimaries.DisagreeingPagesAsync(db, recordType, pageSize, ct))
+            foreach (var recordType in DeduplicatedRecordTypes)
             {
-                flagged += page.Count(r => r.IsDuplicate);
-                unflagged += page.Count(r => !r.IsDuplicate);
-                var ids = page.Select(r => r.Id).ToArray();
-                repaired += await UnderWriteLockAsync(
-                    db, token => DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, ids, token), ct);
-            }
+                int flagged = 0, unflagged = 0, repaired = 0;
+                await foreach (var page in DuplicateGroupPrimaries.DisagreeingPagesAsync(db, recordType, pageSize, ct))
+                {
+                    flagged += page.Count(r => r.IsDuplicate);
+                    unflagged += page.Count(r => !r.IsDuplicate);
+                    var ids = page.Select(r => r.Id).ToArray();
+                    var pageRepaired = await UnderWriteLockAsync(
+                        db, token => DuplicateGroupPrimaries.RepairFlagsAsync(db, recordType, ids, token), ct);
+                    repaired += pageRepaired;
+                    if (pageRepaired > 0)
+                        repickedTypes.Add(recordType);
+                }
 
-            if (flagged + unflagged > 0)
-                drift.Add(new DuplicateFlagDrift(recordType, flagged, unflagged, repaired));
+                if (flagged + unflagged > 0)
+                    drift.Add(new DuplicateFlagDrift(recordType, flagged, unflagged, repaired));
+            }
+        }
+        finally
+        {
+            await RepickAnnouncement.PublishAsync(changes, repickedTypes);
         }
 
         return drift;
@@ -218,14 +245,14 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
     /// </summary>
     /// <param name="recordType">The record type whose canonical groups are reconciled.</param>
     /// <param name="candidateCanonicalIds">
-    /// When non-null, only canonical groups in this set plus their event-window neighbours are
-    /// considered; when null, all primaries of the type are considered.
+    /// Only canonical groups in this set plus their event-window neighbours are considered.
+    /// <see cref="MergeAllAsync"/> considers every primary of the type.
     /// </param>
     /// <param name="ct">A token to cancel the operation.</param>
     /// <returns>The number of duplicate groups collapsed (merges that reduced group count).</returns>
     internal async Task<int> MergeDuplicateGroupsAsync(
         RecordType recordType,
-        IReadOnlySet<Guid>? candidateCanonicalIds,
+        IReadOnlySet<Guid> candidateCanonicalIds,
         CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -237,6 +264,15 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
     /// reconcile batch it waits for the tenant's merge lock: a skipped pass would leave the splits
     /// unhealed until the run is made again.
     /// </summary>
+    /// <remarks>
+    /// Its lists are as long as the type's data, so its transaction is planned for their values
+    /// (<see cref="ArrayFilterPlans"/>). The call is sized by the primaries before the group members
+    /// are read, since the canonical ids passed there are no more than that, and again by the record
+    /// ids <see cref="MergePrimariesAsync"/> reads info for, which with members are more than the
+    /// primaries. The setting lasts the transaction, so whichever call is first to reach
+    /// <see cref="ArrayFilterPlans.HashedArrayLength"/> covers the rest. A reconcile batch and the state
+    /// span repair pass lists bounded by a run of candidates or by a day of spans, and are not planned.
+    /// </remarks>
     internal async Task<int> MergeAllAsync(RecordType recordType, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
@@ -247,7 +283,7 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         }, ct: ct);
     }
 
-    /// <inheritdoc cref="MergeDuplicateGroupsAsync(RecordType, IReadOnlySet{Guid}?, CancellationToken)"/>
+    /// <inheritdoc cref="MergeDuplicateGroupsAsync(RecordType, IReadOnlySet{Guid}, CancellationToken)"/>
     private async Task<int> MergeDuplicateGroupsAsync(
         NocturneDbContext db,
         RecordType recordType,
@@ -268,6 +304,7 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
                 .ToListAsync(ct);
 
             var all = WithUnlinked(allPrimaries, await UnlinkedAsync(db, recordType, null, null, ct));
+            await db.PlanForEachArrayAsync(all.Primaries.Count, ct);
             return await MergePrimariesAsync(db, recordType, all.Primaries, all.Unlinked, null, null, null, ct);
         }
 
@@ -439,9 +476,21 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         if (primaries.Count < 2)
             return 0;
 
-        // 2. Load criteria + deleted status for the primary record ids.
-        var primaryIds = primaries.Select(p => p.RecordId).ToHashSet();
-        var info = await LoadRecordInfoAsync(db, recordType, primaryIds, ct);
+        // The source guards read whole roots, so a chain through a connector copy cannot carry two
+        // records of one uploader into one group. Keyed by root and merged on each union.
+        var rootMembers = wideEligible || TracksTightSources(recordType)
+            ? await LoadGroupMembersAsync(
+                db, recordTypeStr, primaries.Select(p => p.CanonicalId).Distinct().ToList(), unlinked, ct)
+            : null;
+
+        // 2. Load criteria + deleted status for the primary record ids, and for every member the
+        //    source guards read.
+        var infoIds = primaries.Select(p => p.RecordId).ToHashSet();
+        if (rootMembers is not null)
+            infoIds.UnionWith(rootMembers.Values.SelectMany(members => members).Select(m => m.RecordId));
+        if (candidateCanonicalIds is null)
+            await db.PlanForEachArrayAsync(infoIds.Count, ct);
+        var info = await LoadRecordInfoAsync(db, recordType, infoIds, ct);
 
         // 3. Sorted sliding-window union-find over primaries by canonical id.
         var parent = new Dictionary<Guid, Guid>();
@@ -460,49 +509,41 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         {
             var ra = Find(a);
             var rb = Find(b);
-            if (!ra.Equals(rb))
-                parent[ra] = rb;
+            if (ra.Equals(rb))
+                return;
+            parent[ra] = rb;
+            if (rootMembers is not null && rootMembers.Remove(ra, out var moved))
+            {
+                if (rootMembers.TryGetValue(rb, out var kept))
+                    kept.AddRange(moved);
+                else
+                    rootMembers[rb] = moved;
+            }
         }
 
         foreach (var p in primaries)
             parent[p.CanonicalId] = p.CanonicalId;
 
-        // The tight pass applies RefusesTightJoin to whole roots, so a chain through a connector
-        // copy cannot carry two records of one uploader into one group. Keyed by root and merged on
-        // each union.
-        Dictionary<Guid, HashSet<string>>? tightRootSources = null;
-        if (TracksTightSources(recordType))
+        bool TightUnionRefused(Guid ra, Guid rb)
         {
-            tightRootSources = await LoadGroupSourcesAsync(
-                db,
-                recordTypeStr, primaries.Select(p => p.CanonicalId).Distinct().ToList(), unlinked, ct);
-        }
+            if (rootMembers?.GetValueOrDefault(ra) is not { } membersA
+                || rootMembers.GetValueOrDefault(rb) is not { } membersB)
+                return false;
+            foreach (var b in membersB)
+            {
+                if (RefusesTightJoin(recordType, b, membersA, info))
+                    return true;
+            }
 
-        bool TightUnionRefused(Guid a, Guid b)
-        {
-            if (tightRootSources is null)
-                return false;
-            var sourcesA = tightRootSources.GetValueOrDefault(Find(a));
-            var sourcesB = tightRootSources.GetValueOrDefault(Find(b));
-            if (sourcesA is null || sourcesB is null)
-                return false;
-            return sourcesA.Any(source => RefusesTightJoin(recordType, source, sourcesB));
+            return false;
         }
 
         void TightUnion(Guid a, Guid b)
         {
             var ra = Find(a);
             var rb = Find(b);
-            if (ra.Equals(rb) || TightUnionRefused(ra, rb))
-                return;
-            Union(ra, rb);
-            if (tightRootSources is not null && tightRootSources.Remove(ra, out var moved))
-            {
-                if (tightRootSources.TryGetValue(rb, out var kept))
-                    kept.UnionWith(moved);
-                else
-                    tightRootSources[rb] = moved;
-            }
+            if (!ra.Equals(rb) && !TightUnionRefused(ra, rb))
+                Union(ra, rb);
         }
 
         for (int i = 0; i < primaries.Count; i++)
@@ -521,23 +562,26 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
 
         // 3b. Wide pass, mirroring the insert path: groups the tight pass left apart may still be
         // one event once two connectors' clocks have drifted. A pair merges only on exact values,
-        // only when each group's sole wide candidate is the other, and only when the two groups
-        // share no data source. Anything ambiguous is left as separate groups.
+        // only when each group's sole wide candidate is the other, and only when no member of either
+        // group holds its source against the other (HoldsSourceAgainst). Anything ambiguous is left
+        // as separate groups.
         if (wideEligible)
         {
-            // Root -> (partner root -> smallest observed offset between their primaries).
-            var widePartners = new Dictionary<Guid, Dictionary<Guid, long>>();
+            var widePartners = new Dictionary<Guid, WidePartner>();
             void AddWidePartner(Guid from, Guid to, long offsetMillis)
             {
-                if (!widePartners.TryGetValue(from, out var partners))
-                {
-                    partners = new Dictionary<Guid, long>();
-                    widePartners[from] = partners;
-                }
-
-                if (!partners.TryGetValue(to, out var existing) || Math.Abs(offsetMillis) < Math.Abs(existing))
-                    partners[to] = offsetMillis;
+                if (!widePartners.TryGetValue(from, out var known))
+                    widePartners[from] = new WidePartner(to, offsetMillis, Many: false);
+                else if (known.Many)
+                    return;
+                else if (!known.Partner.Equals(to))
+                    widePartners[from] = known with { Many = true };
+                else if (Math.Abs(offsetMillis) < Math.Abs(known.OffsetMillis))
+                    widePartners[from] = known with { OffsetMillis = offsetMillis };
             }
+
+            bool HasManyWidePartners(Guid root) =>
+                widePartners.TryGetValue(root, out var known) && known.Many;
 
             // Pairing and ambiguity are judged on a group's whole extent, not on its primary. A
             // group that has already absorbed a wide join spans up to a window, so a primary-only
@@ -585,6 +629,8 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
                 for (int j = i + 1; j < wideGroups.Count
                      && wideGroups[j].Min - wideGroups[i].Max <= WideMatchingWindowMillis; j++)
                 {
+                    if (HasManyWidePartners(wideGroups[i].Root) && HasManyWidePartners(wideGroups[j].Root))
+                        continue;
                     if (!AnyCriteriaMatch(recordType, wideGroups[i], wideGroups[j]))
                         continue;
 
@@ -614,50 +660,30 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
 
             if (widePartners.Count > 0)
             {
-                // Only roots that actually have a wide partner need their sources; the rest of the
-                // loaded primaries were read as evidence for the ambiguity count, nothing more.
-                // Roots holding a candidate canonical are tracked at the same time: a candidate-
-                // bounded pass may only merge pairs it owns.
-                var partneredPrimaries = primaries
-                    .Where(p => widePartners.ContainsKey(Find(p.CanonicalId)))
-                    .ToList();
+                // A candidate-bounded pass may only merge pairs it owns.
+                var candidateRoots = primaries
+                    .Where(p => candidateCanonicalIds?.Contains(p.CanonicalId) == true)
+                    .Select(p => Find(p.CanonicalId))
+                    .ToHashSet();
 
-                var sourcesByCanonical = await LoadGroupSourcesAsync(
-                    db,
-                    recordTypeStr, partneredPrimaries.Select(p => p.CanonicalId).Distinct().ToList(), unlinked, ct);
-                var sourcesByRoot = new Dictionary<Guid, HashSet<string>>();
-                var candidateRoots = new HashSet<Guid>();
-                foreach (var p in partneredPrimaries)
-                {
-                    var root = Find(p.CanonicalId);
-                    if (!sourcesByRoot.TryGetValue(root, out var rootSources))
-                    {
-                        rootSources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        sourcesByRoot[root] = rootSources;
-                    }
-
-                    if (sourcesByCanonical.TryGetValue(p.CanonicalId, out var canonicalSources))
-                        rootSources.UnionWith(canonicalSources);
-
-                    if (candidateCanonicalIds?.Contains(p.CanonicalId) == true)
-                        candidateRoots.Add(root);
-                }
+                bool HoldsASourceAgainst(List<GroupMember> members, List<GroupMember> others) =>
+                    members.Any(m => HoldsSourceAgainst(others, m, info));
 
                 var mergedOffsets = new List<long>();
-                foreach (var (root, partners) in widePartners)
+                foreach (var (root, known) in widePartners)
                 {
-                    if (partners.Count != 1)
+                    if (known.Many)
                         continue;
-                    var (partner, offset) = partners.First();
+                    var (partner, offset, _) = known;
 
                     // AddWidePartner inserts both directions, so a mutual pair appears twice in
                     // this loop. Act on one ordering only, or the merge would be logged twice.
                     if (root.CompareTo(partner) >= 0)
                         continue;
 
-                    // AddWidePartner's symmetric insertion means partner's entries always include
-                    // root, so a single reverse entry is necessarily root itself.
-                    if (!widePartners.TryGetValue(partner, out var reverse) || reverse.Count != 1)
+                    // AddWidePartner's symmetric insertion means partner has seen root, so a
+                    // reverse with a single partner has root as that partner.
+                    if (!widePartners.TryGetValue(partner, out var reverse) || reverse.Many)
                         continue;
 
                     // A candidate-bounded pass loaded neighbours around the candidates only, so a
@@ -676,11 +702,18 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
                     if (boundaryRoots.Contains(root) || boundaryRoots.Contains(partner))
                         continue;
 
-                    if (!sourcesByRoot.TryGetValue(root, out var rootSources)
-                        || !sourcesByRoot.TryGetValue(partner, out var partnerSources)
-                        || !CanEstablishCrossSource(rootSources)
+                    if (rootMembers is null
+                        || !rootMembers.TryGetValue(root, out var membersOfRoot)
+                        || !rootMembers.TryGetValue(partner, out var membersOfPartner))
+                    {
+                        continue;
+                    }
+
+                    var rootSources = membersOfRoot.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    var partnerSources = membersOfPartner.Select(m => m.DataSource).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                    if (!CanEstablishCrossSource(rootSources)
                         || !CanEstablishCrossSource(partnerSources)
-                        || rootSources.Overlaps(partnerSources))
+                        || HoldsASourceAgainst(membersOfRoot, membersOfPartner))
                     {
                         continue;
                     }
@@ -820,11 +853,18 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
     /// <remarks>
     /// The pass runs on one context. Each batch is one transaction that holds the tenant's merge
     /// lock (<see cref="LockTenantMergesAsync"/>) while it reads the cursor, merges and advances it.
-    /// A batch that finds the lock held ends the pass.
+    /// A batch that finds the lock held ends the pass. A batch that throws is counted against the
+    /// cursor it started from in <c>dedup_reconcile_state</c> (<see cref="RecordFailedBatchAsync"/>),
+    /// so only failures of that same batch count towards <paramref name="skipBatchAfterFailures"/>,
+    /// and the count survives restarts. A pass that kills the process records nothing, so a batch
+    /// that crashes the host rather than throwing is retried without end. A skipped batch keeps its
+    /// duplicates apart until a full deduplication run (<see cref="DeduplicationAdmin"/>), which
+    /// merges every group whatever the cursor says.
     /// </remarks>
     public async Task<ReconcileResult> ReconcileNewLinksAsync(
         int batchSize,
         int maxBatches,
+        int? skipBatchAfterFailures,
         CancellationToken cancellationToken = default)
     {
         await using var db = await contexts.CreateAsync(cancellationToken);
@@ -833,12 +873,26 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
 
         for (var batchNo = 0; batchNo < maxBatches; batchNo++)
         {
-            var batch = await db.ExecuteInTransactionAsync(
-                ct => ReconcileNextBatchAsync(db, batchSize, horizon, ct), ct: cancellationToken);
+            ReconciledBatch? batch;
+            try
+            {
+                batch = await db.ExecuteInTransactionAsync(
+                    ct => ReconcileNextBatchAsync(db, batchSize, horizon, ct), ct: cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                var skipped = await db.ExecuteInTransactionAsync(
+                    ct => RecordFailedBatchAsync(db, batchSize, horizon, skipBatchAfterFailures, ex, ct),
+                    ct: cancellationToken);
+                if (skipped is null)
+                    throw;
+                batch = skipped;
+            }
 
             if (batch is not { } step)
                 break;
 
+            await RepickAnnouncement.PublishAsync(changes, step.Repicked);
             merged += step.Merged;
             if (step.Drained)
                 return new ReconcileResult(merged, true);
@@ -848,13 +902,57 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
     }
 
     /// <summary>
-    /// Reconciles the batch after the tenant's cursor and advances it.
+    /// Counts a failure of the batch after the tenant's cursor, and once that batch has failed
+    /// <paramref name="skipBatchAfterFailures"/> passes in a row, logs it and moves the cursor past it
+    /// without merging.
     /// </summary>
     /// <returns>
-    /// The groups merged and whether the batch drained everything up to <paramref name="horizon"/>,
-    /// or null when another transaction holds the tenant's merge lock.
+    /// The skipped batch as <see cref="ReconcileNextBatchAsync"/> reports one, or null when the
+    /// failure stands.
     /// </returns>
-    private async Task<(int Merged, bool Drained)?> ReconcileNextBatchAsync(
+    private async Task<ReconciledBatch?> RecordFailedBatchAsync(
+        NocturneDbContext db,
+        int batchSize,
+        DateTime horizon,
+        int? skipBatchAfterFailures,
+        Exception failure,
+        CancellationToken ct)
+    {
+        if (!await TryLockTenantMergesAsync(db, ct))
+            return null;
+
+        var state = await TrackedStateAsync(db, ct);
+        var cursor = new ReconcileCursor(state.LastReconciledLinkCreatedAt, state.LastReconciledLinkId ?? Guid.Empty);
+        var attempts = state.FailedBatchCursorCreatedAt == cursor.CreatedAt && state.FailedBatchCursorId == cursor.Id
+            ? state.FailedBatchAttempts + 1
+            : 1;
+
+        var batch = skipBatchAfterFailures is { } threshold && attempts >= threshold
+            ? await LinksAfter(db, cursor, horizon).Take(batchSize).ToListAsync(ct)
+            : [];
+        if (batch.Count == 0)
+        {
+            state.FailedBatchCursorCreatedAt = cursor.CreatedAt;
+            state.FailedBatchCursorId = cursor.Id;
+            state.FailedBatchAttempts = attempts;
+            await db.SaveChangesAsync(ct);
+            return null;
+        }
+
+        var last = batch[^1];
+        logger.LogError(failure,
+            "Dedup reconcile for tenant {TenantId} skipped the {RecordTypes} links after {CursorCreatedAt} {CursorLinkId} through {LastCreatedAt} {LastLinkId} after {Attempts} failed passes; a full deduplication run merges them",
+            db.TenantId, string.Join(",", batch.Select(l => l.RecordType).Distinct()),
+            cursor.CreatedAt, cursor.Id, last.SysCreatedAt, last.Id, attempts);
+        await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
+        return new ReconciledBatch(0, batch.Count < batchSize, []);
+    }
+
+    /// <summary>
+    /// Reconciles the batch after the tenant's cursor and advances it.
+    /// </summary>
+    /// <returns>The batch, or null when another transaction holds the tenant's merge lock.</returns>
+    private async Task<ReconciledBatch?> ReconcileNextBatchAsync(
         NocturneDbContext db,
         int batchSize,
         DateTime horizon,
@@ -866,9 +964,10 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         var cursor = await GetCursorAsync(db, ct);
         var batch = await LinksAfter(db, cursor, horizon).Take(batchSize).ToListAsync(ct);
         if (batch.Count == 0)
-            return (0, true);
+            return new ReconciledBatch(0, true, []);
 
         var merged = 0;
+        var repicked = new List<RecordType>();
         foreach (var group in batch.GroupBy(l => l.RecordType))
         {
             if (ParseRecordType(group.Key, logger) is not { } type)
@@ -880,12 +979,15 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
             try
             {
                 // GroupsMerged is the reduction in group count (k canonicals -> 1 == k-1), matching MergeDuplicateGroupsAsync.
-                merged += await MergeDuplicateGroupsAsync(db, type, candidateCanonicalIds, ct);
+                var typeMerged = await MergeDuplicateGroupsAsync(db, type, candidateCanonicalIds, ct);
+                merged += typeMerged;
+                if (typeMerged > 0)
+                    repicked.Add(type);
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 logger.LogError(ex,
-                    "Dedup reconcile for tenant {TenantId} failed merging {RecordType}; the cursor stays at {CursorCreatedAt} {CursorLinkId} and every pass retries this batch until it succeeds",
+                    "Dedup reconcile for tenant {TenantId} failed merging {RecordType}; the cursor stays at {CursorCreatedAt} {CursorLinkId} until the batch succeeds or is skipped",
                     db.TenantId, type, cursor?.CreatedAt, cursor?.Id);
                 throw;
             }
@@ -894,8 +996,14 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         var last = batch[^1];
         await SetCursorAsync(db, new ReconcileCursor(last.SysCreatedAt, last.Id), ct);
 
-        return (merged, batch.Count < batchSize);
+        return new ReconciledBatch(merged, batch.Count < batchSize, repicked);
     }
+
+    /// <summary>
+    /// One reconcile batch: the groups it merged, whether it drained everything up to the horizon, and
+    /// the record types it merged groups of.
+    /// </summary>
+    private readonly record struct ReconciledBatch(int Merged, bool Drained, IReadOnlyList<RecordType> Repicked);
 
     /// <inheritdoc />
     /// <remarks>
@@ -918,7 +1026,7 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
             return 0;
 
         var retained = DateTime.UtcNow - SingletonLinkRetention;
-        var createdBefore = cursor.CreatedAt < retained ? cursor.CreatedAt : retained;
+        var createdBefore = TimeBounds.Earlier(cursor.CreatedAt, retained);
 
         var pruned = 0;
         for (var batchNo = 0; batchNo < maxBatches; batchNo++)
@@ -1096,6 +1204,9 @@ public sealed class DuplicateReconciler(INocturneDbContextFactory contexts, ILog
         var state = await TrackedStateAsync(db, ct);
         state.LastReconciledLinkCreatedAt = createdAt;
         state.LastReconciledLinkId = cursor.Id;
+        state.FailedBatchCursorCreatedAt = null;
+        state.FailedBatchCursorId = null;
+        state.FailedBatchAttempts = 0;
 
         await db.SaveChangesAsync(ct);
     }

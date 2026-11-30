@@ -23,6 +23,7 @@ export const PLAUSIBLE_EVENT_API = `${PLAUSIBLE_HOST}/api/event`;
 /** Sidebar sections, as reported by `Docs Nav`. `docs-nav.ts` is the source of these ids. */
 export const DOCS_SECTION_IDS = [
   'getting-started',
+  'managed-service',
   'installation',
   'authentication',
   'sharing',
@@ -45,6 +46,7 @@ export const VIDEO_IDS = Object.keys(videos);
 
 /** The guides on /docs/installation, by the last segment of their path. */
 export const INSTALL_PLATFORM_IDS = [
+  'install-script',
   'docker-compose',
   'portainer',
   'oracle-cloud',
@@ -84,6 +86,7 @@ export const OUTBOUND_DESTINATIONS = [
   'github-labels',
   'discord',
   'demo',
+  'demo-clinic',
   'docs-issue',
 ] as const;
 

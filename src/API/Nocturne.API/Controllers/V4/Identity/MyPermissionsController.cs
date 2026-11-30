@@ -1,17 +1,22 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Demo;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Demo;
 
 namespace Nocturne.API.Controllers.V4.Identity;
 
 /// <summary>
-/// Returns the caller's effective permissions for the resolved tenant.
-/// Permissions are populated by MemberScopeMiddleware from the user's roles
-/// and direct permissions, intersected with their auth token scopes.
+/// The effective access of the current request in the tenant it resolves to. A caller can read the
+/// scopes its credential grants and whether it is limited to the last 24 hours of data. A public
+/// share link can also read its own access.
 /// </summary>
 /// <remarks>
+/// Permissions are populated by MemberScopeMiddleware from the user's roles
+/// and direct permissions, intersected with their auth token scopes.
 /// Gated by the default-deny fallback policy — a non-empty permission trie — rather than by
 /// <c>[Authorize]</c>. A public share link ({token}.share.{baseDomain}) is deliberately
 /// unauthenticated, yet AuthenticationMiddleware resolves its Public subject to
@@ -70,12 +75,27 @@ public class MyPermissionsController : ControllerBase
 
     private static async Task<MyPermissionsResponse> BuildAsync(
         HttpContext httpContext,
-        ICategoryReadContext categoryReadContext) => new()
+        ICategoryReadContext categoryReadContext)
     {
-        Scopes = httpContext.GetGrantedScopes().ToList(),
-        LimitTo24Hours = categoryReadContext.IsHistoryClamped,
-        RefusedAsDemoSubject = await DenyDemoSubjectAttribute.RefusesAsync(httpContext),
-    };
+        var refused = await DenyDemoSubjectAttribute.RefusesAsync(httpContext);
+        return new()
+        {
+            Scopes = httpContext.GetGrantedScopes().ToList(),
+            LimitTo24Hours = categoryReadContext.IsHistoryClamped,
+            RefusedAsDemoSubject = refused,
+            RefusedStaffWritesAsDemoSubject = refused && !await DenyDemoSubjectAttribute.AdmitsStaffWriteAsync(httpContext),
+            DemoPersona = await DemoPersonaOfAsync(httpContext, refused),
+        };
+    }
+
+    private static async Task<string?> DemoPersonaOfAsync(HttpContext httpContext, bool refusedAsDemoSubject)
+    {
+        if (!refusedAsDemoSubject || httpContext.GetAuthContext() is not { EffectiveSubjectId: { } subjectId })
+            return null;
+
+        var demo = httpContext.RequestServices.GetRequiredService<IDemoPersonaReader>();
+        return await demo.IsClinicPersonaAsync(subjectId, httpContext.RequestAborted) ? DemoClinic.SessionPersona : null;
+    }
 }
 
 /// <summary>
@@ -97,4 +117,17 @@ public class MyPermissionsResponse
     /// <see cref="DenyDemoSubjectAttribute"/> endpoint refuses whatever <see cref="Scopes"/> grants.
     /// </summary>
     public bool RefusedAsDemoSubject { get; set; }
+
+    /// <summary>
+    /// True when the caller is a demo subject the gate also refuses the <see cref="DemoSubjectOpening.StaffWrite"/>
+    /// writes: their saved views.
+    /// </summary>
+    public bool RefusedStaffWritesAsDemoSubject { get; set; }
+
+    /// <summary>
+    /// The demo persona the caller was signed in as, a <see cref="DemoClinic.SessionPersona"/> value, or null for any other
+    /// caller, the demo's personal member included.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DemoPersona { get; set; }
 }

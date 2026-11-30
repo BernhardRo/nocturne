@@ -1,0 +1,34 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
+
+namespace Nocturne.Infrastructure.Data.EntityConfigurations;
+
+internal sealed class ProfileActivationEntityConfiguration : IEntityTypeConfiguration<ProfileActivationEntity>
+{
+    public void Configure(EntityTypeBuilder<ProfileActivationEntity> entity)
+    {
+        entity
+            .Property(e => e.Timestamp)
+            .HasColumnName("start_timestamp");
+
+        entity
+            .HasOne<ProfileActivationEntity>()
+            .WithMany()
+            .HasForeignKey(e => e.RequestedActivationId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        entity
+            .HasOne<DeviceEntity>()
+            .WithMany()
+            .HasForeignKey(e => e.DeviceId)
+            .OnDelete(DeleteBehavior.SetNull);
+
+        entity
+            .HasOne<PatientDeviceEntity>()
+            .WithMany()
+            .HasForeignKey(e => e.PatientDeviceId)
+            .OnDelete(DeleteBehavior.SetNull);
+    }
+}

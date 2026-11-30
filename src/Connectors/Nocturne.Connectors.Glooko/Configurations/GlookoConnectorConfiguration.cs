@@ -1,6 +1,7 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Glooko.Configurations;
 
@@ -12,12 +13,14 @@ namespace Nocturne.Connectors.Glooko.Configurations;
     ServiceNames.GlookoConnector,
     "GLOOKO",
     "ConnectSource.Glooko",
-    "glooko-connector",
+    DataSources.GlookoConnector,
     "glooko",
     ConnectorCategory.Sync,
     "Import data from Glooko platform",
     "Glooko",
     SupportsHistoricalSync = true,
+    HistoryReachUnit = HistoryReachUnit.Months,
+    HistoryReachAmount = GlookoConstants.FullWalkMonths,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
@@ -34,7 +37,8 @@ namespace Nocturne.Connectors.Glooko.Configurations;
         SyncDataType.Profiles,
         SyncDataType.Notes,
         SyncDataType.Activity
-    ]
+    ],
+    LegacyIdPrefix = "glooko"
 )]
 public class GlookoConnectorConfiguration : BaseConnectorConfiguration
 {
@@ -56,12 +60,17 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     public string Password { get; init; } = string.Empty;
 
     /// <summary>
-    ///     Glooko server region.
+    ///     Glooko server region, or <see cref="GlookoConstants.RegionAuto"/> to ask Glooko which
+    ///     server holds the account.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.Server,
-        DefaultValue = GlookoConstants.RegionUS,
-        AllowedValues = [GlookoConstants.RegionCA, GlookoConstants.RegionDEFR, GlookoConstants.RegionEU, GlookoConstants.RegionUS])]
-    public string Server { get; init; } = GlookoConstants.RegionUS;
+        DefaultValue = GlookoConstants.RegionAuto,
+        AllowedValues =
+        [
+            GlookoConstants.RegionAuto, GlookoConstants.RegionCA, GlookoConstants.RegionDEFR,
+            GlookoConstants.RegionEU, GlookoConstants.RegionUS,
+        ])]
+    public string Server { get; init; } = GlookoConstants.RegionAuto;
 
     /// <summary>
     ///     Use v3 API for additional data types (alarms, automatic boluses, consumables).
@@ -87,7 +96,8 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     public bool AutoClockCorrection { get; set; } = false;
 
     /// <summary>
-    ///     How many days back a background sync reaches. Glooko receives pump data in batches, days
+    ///     How many days back a background sync reaches once per <see cref="GlookoConstants.LookbackReadInterval"/>;
+    ///     the runs between read <see cref="GlookoConstants.ShortWindow"/>. Glooko receives pump data in batches, days
     ///     after the fact, so the window is a fixed lookback rather than a resume point at the newest
     ///     stored record; anything that arrives later than this is picked up by the daily full walk
     ///     over <see cref="GlookoConstants.FullWalkMonths"/>. Ten days plus the one-day padding on
@@ -109,4 +119,11 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.UseSsv2Sync, DefaultValue = "false")]
     public bool UseSsv2Sync { get; set; } = false;
+
+    /// <summary>
+    ///     The whole history on SSV2, whose cursors start at the account's first record. The
+    ///     windowed V2/V3 path reads the registration's <see cref="GlookoConstants.FullWalkMonths"/>.
+    /// </summary>
+    public override ConnectorHistoryReach HistoryReach() =>
+        UseSsv2Sync ? ConnectorHistoryReach.Whole : base.HistoryReach();
 }

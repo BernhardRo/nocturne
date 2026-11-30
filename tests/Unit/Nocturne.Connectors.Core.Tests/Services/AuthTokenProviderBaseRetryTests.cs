@@ -8,6 +8,8 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Core.Contracts.Multitenancy;
 using Xunit;
+using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
 
@@ -21,8 +23,8 @@ public class AuthTokenProviderBaseRetryTests
     [Fact]
     public async Task ExecuteWithRetryAsync_ZeroMaxRetries_AttemptsExactlyOnce()
     {
-        using var provider = BuildProvider();
         var delays = new RecordingRetryDelayStrategy();
+        using var provider = BuildProvider(delays);
         var attempts = 0;
 
         var token = await provider.InvokeExecuteWithRetryAsync(
@@ -31,7 +33,6 @@ public class AuthTokenProviderBaseRetryTests
                 attempts++;
                 return Task.FromResult<(string? Result, bool ShouldRetry)>((null, true));
             },
-            delays,
             maxRetries: 0);
 
         token.Should().BeNull();
@@ -42,8 +43,8 @@ public class AuthTokenProviderBaseRetryTests
     [Fact]
     public async Task ExecuteWithRetryAsync_RetryableFailure_AttemptsUpToMaxRetries()
     {
-        using var provider = BuildProvider();
         var delays = new RecordingRetryDelayStrategy();
+        using var provider = BuildProvider(delays);
         var attempts = 0;
 
         var token = await provider.InvokeExecuteWithRetryAsync(
@@ -52,7 +53,6 @@ public class AuthTokenProviderBaseRetryTests
                 attempts++;
                 return Task.FromResult<(string? Result, bool ShouldRetry)>((null, true));
             },
-            delays,
             maxRetries: 3);
 
         token.Should().BeNull();
@@ -71,8 +71,8 @@ public class AuthTokenProviderBaseRetryTests
     public async Task ExecuteWithRetryAsync_HttpFailureCarryingARejection_AttemptsExactlyOnce(
         HttpStatusCode status)
     {
-        using var provider = BuildProvider();
         var delays = new RecordingRetryDelayStrategy();
+        using var provider = BuildProvider(delays);
         var attempts = 0;
 
         var token = await provider.InvokeExecuteWithRetryAsync(
@@ -81,7 +81,6 @@ public class AuthTokenProviderBaseRetryTests
                 attempts++;
                 throw new HttpRequestException("rejected", null, status);
             },
-            delays,
             maxRetries: 3);
 
         token.Should().BeNull();
@@ -104,7 +103,6 @@ public class AuthTokenProviderBaseRetryTests
                 attempts++;
                 throw new HttpRequestException("busy", null, status);
             },
-            new RecordingRetryDelayStrategy(),
             maxRetries: 3);
 
         token.Should().BeNull();
@@ -127,7 +125,6 @@ public class AuthTokenProviderBaseRetryTests
                 attempts++;
                 throw new HttpRequestException("connection reset");
             },
-            new RecordingRetryDelayStrategy(),
             maxRetries: 3);
 
         token.Should().BeNull();
@@ -141,16 +138,14 @@ public class AuthTokenProviderBaseRetryTests
     [Fact]
     public async Task GetValidTokenAsync_CancelledDuringRetryDelay_PropagatesCancellation()
     {
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(Guid.NewGuid());
+        var tenantAccessor = ResolvedTenant.Accessor();
 
         using var cts = new CancellationTokenSource();
         using var provider = new CountingTokenProvider(
             new HttpClient(),
             new ConnectorTokenCache(),
             NoOpResolver,
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<CountingTokenProvider>.Instance,
             new CancellingRetryDelayStrategy(cts));
 
@@ -172,16 +167,14 @@ public class AuthTokenProviderBaseRetryTests
     public async Task AcquireToken_AttemptsLoginAsManyTimesAsMaxRetryAttempts(
         int maxRetryAttempts, int expectedAttempts)
     {
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(Guid.NewGuid());
+        var tenantAccessor = ResolvedTenant.Accessor();
 
         using var httpClient = new HttpClient();
         using var provider = new CountingTokenProvider(
             httpClient,
             new ConnectorTokenCache(),
             NoOpResolver,
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<CountingTokenProvider>.Instance,
             Mock.Of<IRetryDelayStrategy>());
 
@@ -316,13 +309,57 @@ public class AuthTokenProviderBaseRetryTests
     ///     could not verify rather than throw into the settings page that asked.
     /// </summary>
     [Fact]
-    public async Task VerifyCredentialsAsync_AcquireTimesOut_ReturnsFalse()
+    public async Task VerifyCredentialsAsync_AcquireTimesOut_SaysTheFailureIsTemporary()
     {
         using var provider = new ThrowingTokenProvider(new TaskCanceledException("timed out"));
 
         var verified = await provider.VerifyCredentialsAsync(new TestConnectorConfig(), CancellationToken.None);
 
-        verified.Should().BeFalse("a timeout is a failed credential check, not a withdrawn run");
+        verified.Success.Should().BeFalse("a timeout is a failed credential check, not a withdrawn run");
+        verified.Message.Should().Be(provider.SignInFailureReason).And.Contain("usually temporary");
+    }
+
+    [Fact]
+    public async Task VerifyCredentialsAsync_RefusedByTheSource_GivesTheReasonASyncWould()
+    {
+        using var provider = BuildSignInProvider(new ConnectorTokenCache(), Guid.NewGuid(),
+            _ => throw new HttpRequestException("refused", null, HttpStatusCode.Unauthorized));
+
+        var verified = await provider.VerifyCredentialsAsync(new TestConnectorConfig(), CancellationToken.None);
+
+        verified.Success.Should().BeFalse();
+        verified.Message.Should().Be(provider.SignInFailureReason)
+            .And.Contain("did not accept this sign-in")
+            .And.Contain("the username and password");
+    }
+
+    [Fact]
+    public async Task VerifyCredentialsAsync_RunsOutOfAttempts_SaysTheFailureIsTemporary()
+    {
+        using var provider = BuildSignInProvider(new ConnectorTokenCache(), Guid.NewGuid(),
+            _ => Task.FromResult<(string? Result, bool ShouldRetry)>((null, true)));
+
+        var verified = await provider.VerifyCredentialsAsync(
+            new TestConnectorConfig { MaxRetryAttempts = 2 }, CancellationToken.None);
+
+        verified.Success.Should().BeFalse();
+        verified.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
+    }
+
+    [Fact]
+    public async Task VerifyCredentialsAsync_ARefusalDoesNotLeakIntoTheNextVerification()
+    {
+        HttpStatusCode? status = HttpStatusCode.Unauthorized;
+        using var provider = BuildSignInProvider(new ConnectorTokenCache(), Guid.NewGuid(),
+            _ => throw new HttpRequestException("failed", null, status));
+        var config = new TestConnectorConfig { MaxRetryAttempts = 1 };
+
+        var refused = await provider.VerifyCredentialsAsync(config, CancellationToken.None);
+        status = null;
+        var unreachable = await provider.VerifyCredentialsAsync(config, CancellationToken.None);
+
+        refused.Message.Should().Contain("did not accept this sign-in");
+        unreachable.Message.Should().Contain("usually temporary").And.NotContain("did not accept this sign-in");
     }
 
     /// <summary>A caller who cancelled still has to see the cancellation, not a false verdict.</summary>
@@ -343,15 +380,13 @@ public class AuthTokenProviderBaseRetryTests
         Guid tenantId,
         Func<int, Task<(string? Result, bool ShouldRetry)>> login)
     {
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(tenantId);
+        var tenantAccessor = SettableTenantAccessor.Resolved(tenantId);
 
         return new SignInProvider(
             new HttpClient(),
             cache,
             NoOpResolver,
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<SignInProvider>.Instance,
             login);
     }
@@ -364,7 +399,8 @@ public class AuthTokenProviderBaseRetryTests
         ITenantAccessor tenantAccessor,
         ILogger logger,
         Func<int, Task<(string? Result, bool ShouldRetry)>> login)
-        : AuthTokenProviderBase<TestConnectorConfig>(httpClient, tokenCache, serverResolver, tenantAccessor, logger)
+        : AuthTokenProviderBase<TestConnectorConfig>(
+            httpClient, tokenCache, serverResolver, tenantAccessor, logger, new RecordingRetryDelayStrategy())
     {
         internal const string Name = "SignIn";
 
@@ -375,7 +411,6 @@ public class AuthTokenProviderBaseRetryTests
         {
             var token = await ExecuteWithRetryAsync(
                 login,
-                new RecordingRetryDelayStrategy(),
                 LoginAttempts(config),
                 "sign-in",
                 cancellationToken);
@@ -386,31 +421,32 @@ public class AuthTokenProviderBaseRetryTests
 
     private static readonly ConnectorServerResolver<TestConnectorConfig> NoOpResolver = new(null, null, null);
 
-    private static RetryTokenProvider BuildProvider() => new(
+    private static RetryTokenProvider BuildProvider(IRetryDelayStrategy? delays = null) => new(
         new HttpClient(),
         new ConnectorTokenCache(),
         NoOpResolver,
-        Mock.Of<ITenantAccessor>(),
-        NullLogger<RetryTokenProvider>.Instance);
+        new SettableTenantAccessor(),
+        NullLogger<RetryTokenProvider>.Instance,
+        delays ?? new RecordingRetryDelayStrategy());
 
     private sealed class RetryTokenProvider(
         HttpClient httpClient,
         IConnectorTokenCache tokenCache,
         IConnectorServerResolver<TestConnectorConfig> serverResolver,
         ITenantAccessor tenantAccessor,
-        ILogger logger)
-        : AuthTokenProviderBase<TestConnectorConfig>(httpClient, tokenCache, serverResolver, tenantAccessor, logger)
+        ILogger logger,
+        IRetryDelayStrategy retryDelayStrategy)
+        : AuthTokenProviderBase<TestConnectorConfig>(
+            httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
     {
         protected override string ConnectorName => "Test";
 
         // Exposes the protected retry helper so its attempt-count behaviour can be tested directly.
         public Task<string?> InvokeExecuteWithRetryAsync(
             Func<int, Task<(string? Result, bool ShouldRetry)>> operation,
-            IRetryDelayStrategy retryDelayStrategy,
             int maxRetries)
             => ExecuteWithRetryAsync(
                 operation,
-                retryDelayStrategy,
                 maxRetries,
                 "test token acquisition",
                 CancellationToken.None);
@@ -426,8 +462,9 @@ public class AuthTokenProviderBaseRetryTests
             new HttpClient(),
             new ConnectorTokenCache(),
             NoOpResolver,
-            Mock.Of<ITenantAccessor>(),
-            NullLogger<ThrowingTokenProvider>.Instance)
+            new SettableTenantAccessor(),
+            NullLogger<ThrowingTokenProvider>.Instance,
+            new RecordingRetryDelayStrategy())
     {
         protected override string ConnectorName => "Throwing";
 
@@ -444,14 +481,12 @@ public class AuthTokenProviderBaseRetryTests
     public async Task GetValidTokenAsync_RefetchesFromTheRefreshMargin()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 3, 1, 12, 0, 0, TimeSpan.Zero));
-        var tenantAccessor = new Mock<ITenantAccessor>();
-        tenantAccessor.Setup(t => t.IsResolved).Returns(true);
-        tenantAccessor.Setup(t => t.TenantId).Returns(Guid.NewGuid());
+        var tenantAccessor = ResolvedTenant.Accessor();
         using var provider = new LifetimeTokenProvider(
             new HttpClient(),
             new ConnectorTokenCache(clock),
             NoOpResolver,
-            tenantAccessor.Object,
+            tenantAccessor,
             NullLogger<LifetimeTokenProvider>.Instance,
             clock,
             TimeSpan.FromMinutes(30));
@@ -482,7 +517,8 @@ public class AuthTokenProviderBaseRetryTests
         ILogger logger,
         TimeProvider clock,
         TimeSpan lifetime)
-        : AuthTokenProviderBase<TestConnectorConfig>(httpClient, tokenCache, serverResolver, tenantAccessor, logger)
+        : AuthTokenProviderBase<TestConnectorConfig>(
+            httpClient, tokenCache, serverResolver, tenantAccessor, logger, new RecordingRetryDelayStrategy())
     {
         internal int AcquireCalls { get; private set; }
 
@@ -505,7 +541,8 @@ public class AuthTokenProviderBaseRetryTests
         ITenantAccessor tenantAccessor,
         ILogger logger,
         IRetryDelayStrategy retryDelayStrategy)
-        : AuthTokenProviderBase<TestConnectorConfig>(httpClient, tokenCache, serverResolver, tenantAccessor, logger)
+        : AuthTokenProviderBase<TestConnectorConfig>(
+            httpClient, tokenCache, serverResolver, tenantAccessor, logger, retryDelayStrategy)
     {
         internal int LoginCalls { get; private set; }
 
@@ -520,7 +557,6 @@ public class AuthTokenProviderBaseRetryTests
                     LoginCalls++;
                     return Task.FromResult<(string? Result, bool ShouldRetry)>((null, true));
                 },
-                retryDelayStrategy,
                 LoginAttempts(config),
                 "counting login",
                 cancellationToken);

@@ -1,12 +1,15 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Utilities;
 
 /// <summary>
-///     The failures a connector survives by skipping what raised them. Anything outside these is a
-///     defect in the connector rather than in what the source sent, and is left to fail the run so it
-///     is seen.
+///     What a connector catch takes. A catch that skips one record, lookup or fetch of the source and
+///     lets the run go on takes a failure of the source (<see cref="IsSourceFailure"/>,
+///     <see cref="IsMalformedRecord"/>); anything else is a defect in the connector and fails the run
+///     so it is seen. A catch that fails or records the whole type or run takes everything but the
+///     caller's cancellation (<see cref="CallerCancellation.IsNot"/>).
 /// </summary>
 public static class ConnectorFaults
 {
@@ -33,7 +36,7 @@ public static class ConnectorFaults
     /// </summary>
     public static bool IsSourceFailure(Exception ex, CancellationToken cancellationToken) =>
         ex is HttpRequestException or TimeoutException or IOException or InvalidDataException
-        || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested)
+        || CallerCancellation.IsTimeout(ex, cancellationToken)
         || IsMalformedRecord(ex);
 
     /// <summary>

@@ -9,13 +9,12 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
     ServiceNames.TidepoolConnector,
     "TIDEPOOL",
     "ConnectSource.Tidepool",
-    "tidepool-connector",
+    DataSources.TidepoolConnector,
     "tidepool",
     ConnectorCategory.Sync,
     "Sync glucose, treatment, and profile data from Tidepool",
     "Tidepool",
     SupportsHistoricalSync = true,
-    MaxHistoricalDays = 365,
     SupportsManualSync = true,
     DefaultActiveThresholdMinutes = 180,
     DefaultStaleThresholdMinutes = 360,
@@ -23,7 +22,8 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
         SyncDataType.Glucose,
         SyncDataType.Boluses,
         SyncDataType.CarbIntake
-    ]
+    ],
+    LegacyIdPrefix = "tidepool"
 )]
 public class TidepoolConnectorConfiguration : BaseConnectorConfiguration
 {

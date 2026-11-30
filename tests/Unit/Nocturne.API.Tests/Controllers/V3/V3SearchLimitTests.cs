@@ -47,7 +47,6 @@ public class V3SearchLimitTests
         var controller = new EntriesController(
             Mock.Of<IDocumentProcessingService>(),
             entries.Object,
-            Mock.Of<ICanonicalAlertEvaluator>(),
             NullLogger<EntriesController>.Instance)
         {
             ControllerContext = Context(queryString),
@@ -150,6 +149,7 @@ public class V3SearchLimitTests
             .ReturnsAsync(Enumerable.Range(0, 300).Select(i => new Food { Name = $"food {i}" }).ToList());
         var controller = new FoodController(
             repository.Object,
+            Mock.Of<IFoodService>(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<FoodController>.Instance)
         {

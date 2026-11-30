@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +9,7 @@ using Nocturne.API.Filters;
 using Nocturne.Core.Contracts;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Controllers.V3;
 
@@ -182,9 +184,15 @@ public abstract class BaseV3Controller<T> : ControllerBase
         if (string.IsNullOrEmpty(rawValue))
             return null;
 
+        // A whole number stays whole: a double this large serialises as 1E+17, which is no instant.
+        if (long.TryParse(rawValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var wholeValue))
+            return wholeValue;
+
         // Try to parse as number
         if (double.TryParse(rawValue, out var numValue))
-            return numValue;
+            return double.IsFinite(numValue)
+                ? numValue
+                : throw new V3InvalidRequestException("Invalid request parameters");
 
         // Parse boolean strings
         if (rawValue.Equals("true", StringComparison.OrdinalIgnoreCase))
@@ -368,7 +376,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
         // Tenant reads must not be shared-cacheable: UseResponseCaching answers before
         // authentication runs, so a stored entry would outlive the credential check.
         Response.Headers["Cache-Control"] = "private, max-age=60";
-        Response.Headers["Last-Modified"] = effectiveLastModified.UtcDateTime.ToString("R");
+        Response.Headers["Last-Modified"] = effectiveLastModified.UtcDateTime.ToString("R", CultureInfo.InvariantCulture);
         Response.Headers["Vary"] = "Accept, If-Modified-Since, If-None-Match";
     }
 
@@ -417,7 +425,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
         return DateTimeOffset.TryParse(
             createdAt,
-            System.Globalization.CultureInfo.InvariantCulture,
+            CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.AssumeUniversal,
             out var parsed
         )
@@ -436,23 +444,30 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
-    /// Create a standardized V3 error response (Nightscout compatible)
-    /// Nightscout V3 API returns simple {"status": STATUS_CODE} for errors
+    /// Create a Nightscout V3-compatible error response: <c>{"status", "message"}</c>, plus
+    /// <c>description</c> when one is given, as Nightscout's <c>sendJSONStatus</c> answers.
     /// </summary>
     /// <param name="statusCode">HTTP status code</param>
-    /// <param name="message">Error message (unused in Nightscout format, kept for logging)</param>
-    /// <param name="details">Additional error details (unused in Nightscout format)</param>
+    /// <param name="message">Short title of the error</param>
+    /// <param name="description">Why the request failed, in the caller's terms; omitted from the body when null or empty. Never an exception message.</param>
     /// <returns>Nightscout-compatible error response</returns>
     protected ActionResult CreateV3ErrorResponse(
         int statusCode,
         string message,
-        object? details = null
+        string? description = null
     )
     {
         _logger.LogDebug("V3 error response: {StatusCode} - {Message}", statusCode, message);
 
-        // Nightscout V3 API returns {"status": STATUS_CODE, "message": "..."} for errors
-        return StatusCode(statusCode, new { status = statusCode, message });
+        return StatusCode(
+            statusCode,
+            new V3ErrorResponse
+            {
+                Status = statusCode,
+                Message = message,
+                Description = string.IsNullOrEmpty(description) ? null : description,
+            }
+        );
     }
 
     /// <summary>
@@ -514,6 +529,16 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
+    /// The V3 answer to a PATCH that changed a stored document: <c>{"status": 200}</c> with no result,
+    /// and <c>Last-Modified</c> as the server's write time.
+    /// </summary>
+    protected ActionResult V3Patched()
+    {
+        Response.Headers["Last-Modified"] = FormatHttpDate(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        return Ok(new { status = 200 });
+    }
+
+    /// <summary>
     /// Validates common V3 fields as per Nightscout API behavior.
     /// Nightscout validates these fields before checking if the document exists.
     /// </summary>
@@ -550,6 +575,21 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     /// <summary>
+    /// Nightscout's answer to an update that sets <c>isValid: false</c>: a client deletes a document
+    /// with DELETE, never by an edit.
+    /// </summary>
+    protected ActionResult IsValidImmutable() =>
+        CreateV3ErrorResponse(400, "Field isValid cannot be modified by the client");
+
+    /// <summary>
+    /// Whether a v3 patch body sets <c>isValid: false</c>, which <see cref="IsValidImmutable"/> refuses.
+    /// </summary>
+    protected static bool PatchSetsInvalid(JsonElement patch) =>
+        patch.ValueKind == JsonValueKind.Object
+        && patch.TryGetProperty("isValid", out var isValid)
+        && isValid.ValueKind == JsonValueKind.False;
+
+    /// <summary>
     /// The V3 answer to a create that matched a document already stored: 200 with
     /// <c>isDeduplication</c>, the stored document's identifier, which a v3 read by id resolves, and
     /// its <c>lastModified</c>. The stored document is left as it was.
@@ -572,19 +612,89 @@ public abstract class BaseV3Controller<T> : ControllerBase
     }
 
     private static string FormatHttpDate(long mills) =>
-        DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime.ToString("R");
+        mills.ToUtcDateTime().ToString("R", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// Set <c>Last-Modified</c> and <c>ETag</c> on a V3 <c>history/{lastModified}</c> response.
-    /// AAPS advances its incremental-sync cursor from these headers; without them the cursor
-    /// stays put and the same page is requested repeatedly.
+    /// A V3 <c>history/{lastModified}</c> read: clamps <paramref name="limit"/>, reads one page,
+    /// sets <c>Last-Modified</c> and <c>ETag</c> from the page's cursor, and answers with the
+    /// V3 envelope around <paramref name="project"/>. AAPS advances its incremental-sync cursor
+    /// from those headers; without them the cursor stays put and the same page is requested
+    /// repeatedly. The response sets no <c>Cache-Control</c>, so a client polling the cursor never
+    /// reads a stored page.
     /// </summary>
-    /// <param name="maxMills">Highest record timestamp in the response, in Unix milliseconds.</param>
-    protected void SetHistoryCursorHeaders(long maxMills)
+    /// <param name="collection">Collection name for the request log.</param>
+    /// <param name="lastModified">The request cursor, in Unix milliseconds.</param>
+    /// <param name="limit">The requested page size, clamped to 1 through <paramref name="maxLimit"/>.</param>
+    /// <param name="read">
+    /// Reads the page that follows a cursor. Its <see cref="ModifiedSincePage{T}.CursorMills"/> is the
+    /// collection's history clock, the same stamp the body's <c>srvModified</c> carries, which the
+    /// next request pages on.
+    /// </param>
+    /// <param name="project">Shapes the page's records into the response result.</param>
+    /// <param name="echoRequestCursorWhenEmpty">
+    /// Whether a page with no cursor sends the request cursor back. AAPS's food and profile loaders
+    /// throw on a missing <c>ETag</c>; the other collections send no cursor header when nothing
+    /// changed, and AAPS keeps its cursor.
+    /// </param>
+    /// <param name="maxLimit">The most one page holds.</param>
+    protected async Task<ActionResult> CreateV3HistoryResponseAsync<TRecord>(
+        string collection,
+        long lastModified,
+        int limit,
+        Func<long, int, Task<ModifiedSincePage<TRecord>>> read,
+        Func<IReadOnlyList<TRecord>, object> project,
+        bool echoRequestCursorWhenEmpty = false,
+        int maxLimit = MaxLimit
+    )
     {
-        Response.Headers["Last-Modified"] = FormatHttpDate(maxMills);
-        Response.Headers["ETag"] = FormatCursorETag(maxMills);
+        _logger.LogDebug(
+            "V3 {Collection} history requested since {LastModified} with limit {Limit}",
+            collection,
+            lastModified,
+            limit
+        );
+
+        var page = await read(lastModified, Math.Clamp(limit, 1, maxLimit));
+
+        var cursor = page.CursorMills ?? (echoRequestCursorWhenEmpty ? lastModified : null);
+        if (cursor is { } cursorMills)
+        {
+            Response.Headers["Last-Modified"] = FormatHttpDate(cursorMills);
+            Response.Headers["ETag"] = FormatCursorETag(cursorMills);
+        }
+
+        return CreateV3SuccessResponse(project(page.Records));
     }
+
+    /// <summary>
+    /// A V3 history read of a collection whose service returns the records alone: the cursor is the
+    /// newest record's <paramref name="clock"/>, or none for an empty page.
+    /// </summary>
+    /// <param name="read">Reads the records modified after a cursor, up to a limit, oldest clock first or last as the collection serves them.</param>
+    /// <param name="clock">The record's history clock in Unix milliseconds.</param>
+    /// <inheritdoc cref="CreateV3HistoryResponseAsync{TRecord}"/>
+    protected Task<ActionResult> CreateV3ClockHistoryResponseAsync<TRecord>(
+        string collection,
+        long lastModified,
+        int limit,
+        Func<long, int, Task<IEnumerable<TRecord>>> read,
+        Func<TRecord, long> clock,
+        Func<IReadOnlyList<TRecord>, object> project
+    ) =>
+        CreateV3HistoryResponseAsync(
+            collection,
+            lastModified,
+            limit,
+            async (since, take) =>
+            {
+                var records = (await read(since, take)).ToList();
+                return new ModifiedSincePage<TRecord>(
+                    records,
+                    records.Count > 0 ? records.Max(clock) : null
+                );
+            },
+            project
+        );
 
     /// <summary>
     /// Create a standardized V3 success response with metadata including pagination headers.

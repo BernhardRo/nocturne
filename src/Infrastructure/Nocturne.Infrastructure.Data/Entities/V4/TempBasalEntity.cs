@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -10,12 +11,22 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.TempBasal
 /// </summary>
 [Table("temp_basals")]
-public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged
+public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4TimeSeriesEntity, ISyncDedupable, IDeviceAttributedEntity, ISystemTimestamped, IUpstreamFingerprinted, IDuplicateFlagged, IWriteBackSent, IWriterStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
     public bool IsDuplicate { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("written_live")]
+    public bool WrittenLive { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_fingerprint")]
+    public string? WriteBackSentFingerprint { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]
@@ -57,22 +68,27 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// Device identifier that set this temp basal
     /// </summary>
     [Column("device")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.Provenance)]
     public string? Device { get; set; }
 
     /// <summary>
     /// Application that uploaded this record
     /// </summary>
     [Column("app")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.Provenance)]
     public string? App { get; set; }
 
     /// <summary>
     /// Origin data source identifier
     /// </summary>
     [Column("data_source")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("writer_grant_id")]
+    public Guid? WriterGrantId { get; set; }
 
     /// <summary>
     /// Links records that were split from the same legacy Treatment
@@ -85,7 +101,7 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// Original v1/v3 record ID for migration traceability
     /// </summary>
     [Column("legacy_id")]
-    [MaxLength(255)]
+    [MaxLength(RecordColumnLengths.LegacyId)]
     public string? LegacyId { get; set; }
 
     /// <summary>
@@ -155,14 +171,14 @@ public class TempBasalEntity : ITenantScoped, IAuditable, ISoftDeletable, IV4Tim
     /// uploader retries of the same pump event don't duplicate the span.
     /// </summary>
     [Column("sync_identifier")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.SyncIdentifier)]
     public string? SyncIdentifier { get; set; }
 
     /// <summary>
     /// Pump-specific record identifier for deduplication
     /// </summary>
     [Column("pump_record_id")]
-    [MaxLength(256)]
+    [MaxLength(RecordColumnLengths.PumpRecordId)]
     public string? PumpRecordId { get; set; }
 
     /// <summary>

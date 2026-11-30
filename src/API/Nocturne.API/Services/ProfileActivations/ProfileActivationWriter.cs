@@ -1,7 +1,8 @@
-using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 
 namespace Nocturne.API.Services.ProfileActivations;
 
@@ -42,14 +43,12 @@ public sealed class ProfileActivationWriter
     private const int Neighbourhood = 200;
 
     private readonly IProfileActivationRepository _repository;
-    private readonly ITenantCache _cache;
     private readonly ITempBasalRateReresolver _tempBasalRates;
 
     public ProfileActivationWriter(
-        IProfileActivationRepository repository, ITenantCache cache, ITempBasalRateReresolver tempBasalRates)
+        IProfileActivationRepository repository, ITempBasalRateReresolver tempBasalRates)
     {
         _repository = repository;
-        _cache = cache;
         _tempBasalRates = tempBasalRates;
     }
 
@@ -92,14 +91,17 @@ public sealed class ProfileActivationWriter
             return [];
 
         foreach (var (activation, stored) in writes)
+        {
             activation.Id = stored?.Id ?? (activation.Id == Guid.Empty ? Guid.CreateVersion7() : activation.Id);
+            AtRecordTime(activation);
+        }
 
         var family = await LoadAsync(
             writes.SelectMany(w => w.Stored is { } stored
                 ? new[] { w.Activation.StartTimestamp, stored.StartTimestamp }
                 : [w.Activation.StartTimestamp]),
             ct);
-        var moved = Plan(family, writes);
+        Plan(family, writes);
 
         var inserted = writes.Where(w => w.Stored is null).Select(w => w.Activation.Id).ToHashSet();
         var confirmations = writes
@@ -119,13 +121,13 @@ public sealed class ProfileActivationWriter
         if (accepted.Count < writes.Count)
         {
             family.Reset();
-            moved = Plan(family, accepted);
+            Plan(family, accepted);
         }
 
         await family.SaveAsync(_repository, ct);
-        await InvalidateAsync(ct);
+        var replaced = accepted.Select(w => w.Stored).OfType<ProfileActivation>();
         await _tempBasalRates.AfterActivationsChangedAsync(
-            [.. written.OfType<ProfileActivation>().Select(Span), .. moved.Select(Span)], ct);
+            [.. written.OfType<ProfileActivation>().Select(Span), .. replaced.Select(Span)], ct);
         return written;
     }
 
@@ -133,10 +135,8 @@ public sealed class ProfileActivationWriter
     /// Settles each of <paramref name="writes"/> in turn over <paramref name="family"/>, as written one
     /// at a time in that order.
     /// </summary>
-    /// <returns>The stored rows the writes moved.</returns>
-    private static List<ProfileActivation> Plan(Family family, IEnumerable<ProfileActivationWrite> writes)
+    private static void Plan(Family family, IEnumerable<ProfileActivationWrite> writes)
     {
-        var moved = new List<ProfileActivation>();
         foreach (var (activation, stored) in writes)
         {
             var settlement = family.Plan(activation);
@@ -144,14 +144,9 @@ public sealed class ProfileActivationWriter
             activation.RequestedActivationId = settlement.Confirms.GetValueOrDefault(activation.Id);
             family.Put(activation);
             family.Apply(settlement, except: activation.Id);
-            if (stored is not null && MovedFrom(stored, activation))
-            {
+            if (stored is not null && (MovedFrom(stored, activation) || BecameBounded(stored, activation)))
                 family.Resettle([stored], family.Members);
-                moved.Add(stored);
-            }
         }
-
-        return moved;
     }
 
     /// <summary>
@@ -172,37 +167,28 @@ public sealed class ProfileActivationWriter
         if (written is not null)
         {
             await ResettleNeighboursOfAsync([written], ct);
-            await InvalidateAsync(ct);
         }
         return written;
     }
 
-    /// <summary>Settles again the live neighbours of the removed activations, then clears the cache.</summary>
+    /// <summary>Settles again the live neighbours of the removed activations, then re-resolves the rates they govern.</summary>
     public async Task ResettleAfterRemovalAsync(IReadOnlyCollection<Guid> removedIds, CancellationToken ct)
     {
         IReadOnlyList<ProfileActivation> removed =
             removedIds.Count > 0 ? await _repository.GetIncludingDeletedAsync(removedIds, ct) : [];
         await ResettleNeighboursOfAsync(removed, ct);
-        await InvalidateAsync(ct);
         await _tempBasalRates.AfterActivationsChangedAsync(removed.Select(Span).ToList(), ct);
     }
 
-    private static (string ProfileName, DateTime Start, DateTime? End) Span(ProfileActivation activation) =>
-        (activation.BaseProfileName, activation.StartTimestamp, activation.EndTimestamp);
-
-    public Task InvalidateAsync(CancellationToken ct) =>
-        _cache.RemoveFamilyAsync(TenantCacheFamily.ProfileActivations, ct);
+    private static (DateTime Start, DateTime? End) Span(ProfileActivation activation) =>
+        (activation.StartTimestamp, activation.EndTimestamp);
 
     /// <summary>
-    /// Clears the cache and re-resolves every schedule-derived temp basal rate, after activations
-    /// were removed in bulk without being read. <paramref name="profileNames"/> are the profiles whose
-    /// schedules the same removal deleted.
+    /// Re-resolves every schedule-derived temp basal rate, after activations were removed in bulk
+    /// without being read.
     /// </summary>
-    public async Task AfterBulkRemovalAsync(IReadOnlyCollection<string> profileNames, CancellationToken ct)
-    {
-        await InvalidateAsync(ct);
-        await _tempBasalRates.AfterProfilesChangedAsync(profileNames, ct);
-    }
+    public Task AfterBulkRemovalAsync(CancellationToken ct) =>
+        _tempBasalRates.AfterProfilesChangedAsync(ct);
 
     /// <summary>
     /// Each live activation of the families of <paramref name="removed"/> that one of them ended or
@@ -297,8 +283,8 @@ public sealed class ProfileActivationWriter
         public ProfileActivationSettlement Plan(ProfileActivation activation)
         {
             var start = activation.StartTimestamp;
-            var running = _members.Values
-                .Where(a => a.StartTimestamp <= start && (a.EndTimestamp == null || a.EndTimestamp > start))
+            var running = _members.Values.AsQueryable()
+                .ActiveAt(a => a.StartTimestamp, a => a.EndTimestamp, start)
                 .OrderByDescending(a => a.StartTimestamp).ThenByDescending(a => a.Id)
                 .Take(Neighbourhood)
                 .Reverse();
@@ -399,7 +385,7 @@ public sealed class ProfileActivationWriter
         var nextOfPhase = after
             .Where(a => a.Phase == written.Phase)
             .FirstOrDefault(a => written.IsBounded || !a.IsBounded);
-        var end = Earliest(NaturalEnd(written), nextOfPhase?.StartTimestamp);
+        var end = TimeBounds.Earlier(NaturalEnd(written), nextOfPhase?.StartTimestamp);
 
         if (written.Phase == ProfileActivationPhase.Effective)
         {
@@ -425,7 +411,7 @@ public sealed class ProfileActivationWriter
                     confirms[effective.Id] = null;
             }
             if (firstConfirmation is not null)
-                end = Earliest(end, firstConfirmation);
+                end = TimeBounds.Earlier(end, firstConfirmation);
         }
 
         ends[written.Id] = end;
@@ -461,7 +447,7 @@ public sealed class ProfileActivationWriter
     private static DateTime? NaturalEnd(ProfileActivation activation) =>
         activation.Phase == ProfileActivationPhase.Effective
             ? activation.EndTimestamp
-            : Earliest(
+            : TimeBounds.Earlier(
                 activation.RequestedDurationMs is > 0 and var duration ? activation.StartTimestamp.AddMilliseconds(duration) : null,
                 activation.EndedAt);
 
@@ -475,14 +461,25 @@ public sealed class ProfileActivationWriter
             ? ProfileActivationLegacyFields.ReportedEnd(activation)
             : NaturalEnd(activation);
 
+    /// <summary>
+    /// Cuts the times of <paramref name="activation"/> as the store keeps a record time, so its family is
+    /// planned on the instants it will be stored at and compared exactly with the rows read back.
+    /// </summary>
+    private static void AtRecordTime(ProfileActivation activation)
+    {
+        activation.StartTimestamp = RecordTime.AtMillisecond(activation.StartTimestamp);
+        activation.EndTimestamp = activation.EndTimestamp is { } end ? RecordTime.AtMillisecond(end) : null;
+        activation.EndedAt = activation.EndedAt is { } ended ? RecordTime.AtMillisecond(ended) : null;
+    }
+
     private static bool MovedFrom(ProfileActivation stored, ProfileActivation written) =>
         stored.StartTimestamp != written.StartTimestamp
         || stored.Phase != written.Phase
         || ProfileActivationSource.KeyOf(stored) != ProfileActivationSource.KeyOf(written);
 
+    private static bool BecameBounded(ProfileActivation stored, ProfileActivation written) =>
+        !stored.IsBounded && written.IsBounded;
+
     private static bool Runs(ProfileActivation a, ProfileActivation b) =>
         a.BaseProfileName == b.BaseProfileName && a.Percentage == b.Percentage && a.TimeshiftMs == b.TimeshiftMs;
-
-    private static DateTime? Earliest(DateTime? a, DateTime? b) =>
-        a is null ? b : b is null ? a : a < b ? a : b;
 }

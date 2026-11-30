@@ -20,20 +20,15 @@ namespace Nocturne.Infrastructure.Data.Tests;
 public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
     : IClassFixture<DedupReconcileLockTests.Database>
 {
-    public sealed class Database : IAsyncLifetime
-    {
-        public string AppConnectionString { get; private set; } = string.Empty;
-        public string MigratorConnectionString { get; private set; } = string.Empty;
+    // The reconcile pass waits this long for the full job to reach its carb-merge read. An unserialised
+    // pass meets it within; a serialised one waits it out alone. Part of the assertion, not a hang guard.
+    private static readonly TimeSpan JobReachesMergeWithin = TimeSpan.FromSeconds(5);
 
-        public async Task InitializeAsync()
-        {
-            var database = await SharedPostgres.CreateMigratedDatabaseAsync("dedup_reconcile_lock");
-            AppConnectionString = database.AppConnectionString;
-            MigratorConnectionString = database.MigratorConnectionString;
-        }
+    // A pass that the tenant lock serialises waits this long for a partner that cannot arrive. Part of
+    // the assertion, not a hang guard.
+    private static readonly TimeSpan SerialisedPassWaits = TimeSpan.FromMilliseconds(500);
 
-        public Task DisposeAsync() => Task.CompletedTask;
-    }
+    public sealed class Database() : MigratedDatabase("dedup_reconcile_lock");
 
     /// <summary>
     /// Holds each pass after its first read until the other pass has made its own, or a timeout
@@ -75,10 +70,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
             && c.Parameters.Cast<DbParameter>().Any(p => Equals(p.Value, "carbintake")));
 
     private NocturneDbContext Context(Guid tenant, params IInterceptor[] interceptors) =>
-        new(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString, o => o.EnableRetryOnFailure())
-            .AddInterceptors([new TenantConnectionInterceptor(), .. interceptors])
-            .Options) { TenantId = tenant };
+        TestContexts.Context(database.AppConnectionString, tenant, npgsql: TestContexts.Retrying, interceptors: interceptors);
 
     private static DuplicateReconciler Service(NocturneDbContext context) => DeduplicationModules.Reconciler(context.AsFactory());
 
@@ -89,13 +81,13 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         var at = DateTime.UtcNow.AddHours(-1);
         var (first, second) = await SeedDuplicateCarbsAsync(tenant, at);
 
-        var rendezvous = new Rendezvous(TimeSpan.FromMilliseconds(500));
+        var rendezvous = new Rendezvous(SerialisedPassWaits);
         await using var a = Context(tenant, MeetAfterCursorRead(rendezvous));
         await using var b = Context(tenant, MeetAfterCursorRead(rendezvous));
 
         var results = await Task.WhenAll(
-            Task.Run(() => Service(a).ReconcileNewLinksAsync(5000, 4)),
-            Task.Run(() => Service(b).ReconcileNewLinksAsync(5000, 4)));
+            Task.Run(() => Service(a).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: null)),
+            Task.Run(() => Service(b).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: null)));
 
         results.Sum(r => r.GroupsMerged).Should().Be(1);
 
@@ -105,7 +97,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle();
         links.Should().ContainSingle(l => l.IsPrimary).Which.RecordId.Should().Be(first);
 
-        var later = await Service(check).ReconcileNewLinksAsync(5000, 4);
+        var later = await Service(check).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: null);
         later.Should().Be(new ReconcileResult(0, true), "the lock went with the winning pass's commit");
     }
 
@@ -120,10 +112,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         var cursor = new ReconcileCursor(DateTime.UtcNow.AddHours(-1), Guid.CreateVersion7());
 
         // A context without the retrying strategy, which refuses a transaction held open by hand.
-        await using var reconcile = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseNpgsql(database.AppConnectionString)
-            .AddInterceptors(new TenantConnectionInterceptor())
-            .Options) { TenantId = tenant };
+        await using var reconcile = TestContexts.Context(database.AppConnectionString, tenant);
         await using var transaction = await reconcile.Database.BeginTransactionAsync();
         await DuplicateReconciler.SetCursorAsync(reconcile, cursor, default);
 
@@ -132,7 +121,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, start);
 
         await transaction.CommitAsync();
-        var runId = await start.WaitAsync(TimeSpan.FromSeconds(30));
+        var runId = await start.WaitAsync(Eventually.DefaultPatience);
 
         await using var check = Context(tenant);
         var state = await check.DedupReconcileState.AsNoTracking().SingleAsync();
@@ -148,12 +137,12 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         var (first, second) = await SeedDuplicateCarbsAsync(tenant, at);
 
         // The job counts and links every type before its first merge, well past the reconcile pass's read.
-        var rendezvous = new Rendezvous(TimeSpan.FromSeconds(5));
+        var rendezvous = new Rendezvous(JobReachesMergeWithin);
         await using var full = Context(tenant, MeetAfterFullCarbMergeRead(rendezvous));
         await using var reconcile = Context(tenant, MeetAfterCursorRead(rendezvous));
 
         var job = Task.Run(() => DeduplicationModules.Admin(full.AsFactory(), tenant).RunFullAsync());
-        var pass = Task.Run(() => Service(reconcile).ReconcileNewLinksAsync(5000, 4));
+        var pass = Task.Run(() => Service(reconcile).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: null));
         await Task.WhenAll(job, pass);
 
         var jobResult = await job;
@@ -166,6 +155,50 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         links.Select(l => l.RecordId).Should().BeEquivalentTo([first, second]);
         links.Select(l => l.CanonicalId).Distinct().Should().ContainSingle();
         links.Should().ContainSingle(l => l.IsPrimary).Which.RecordId.Should().Be(first);
+    }
+
+    private sealed class FailCarbReads : DbCommandInterceptor
+    {
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result,
+            CancellationToken cancellationToken = default) =>
+            command.CommandText.Contains("carb_intakes")
+                ? throw new InvalidOperationException("Simulated read failure")
+                : ValueTask.FromResult(result);
+    }
+
+    /// <summary>
+    /// A tenant whose first batch always fails: the failure is recorded on a row the record inserts,
+    /// and the next failure skips the batch, both under the runtime role and the tenant's policies.
+    /// </summary>
+    [Fact]
+    public async Task A_batch_that_keeps_failing_is_counted_and_then_skipped()
+    {
+        var tenant = await SeedTenantAsync();
+        await SeedDuplicateCarbsAsync(tenant, DateTime.UtcNow.AddHours(-1));
+        await using var failing = Context(tenant, new FailCarbReads());
+
+        var first = () => Service(failing).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: 2);
+        await first.Should().ThrowAsync<InvalidOperationException>();
+
+        await using (var check = Context(tenant))
+        {
+            var state = await check.DedupReconcileState.AsNoTracking().SingleAsync();
+            state.FailedBatchAttempts.Should().Be(1);
+            state.FailedBatchCursorCreatedAt.Should().Be(state.LastReconciledLinkCreatedAt);
+        }
+
+        var skipped = await Service(failing).ReconcileNewLinksAsync(5000, 4, skipBatchAfterFailures: 2);
+
+        skipped.Should().Be(new ReconcileResult(0, true));
+        await using var after = Context(tenant);
+        var lastLink = (await after.LinkedRecords.AsNoTracking().ToListAsync()).MaxBy(l => l.Id)!;
+        var skippedState = await after.DedupReconcileState.AsNoTracking().SingleAsync();
+        skippedState.LastReconciledLinkId.Should().Be(lastLink.Id);
+        skippedState.FailedBatchCursorCreatedAt.Should().BeNull();
+        skippedState.FailedBatchCursorId.Should().BeNull();
+        skippedState.FailedBatchAttempts.Should().Be(0);
+        (await after.LinkedRecords.AsNoTracking().Select(l => l.CanonicalId).Distinct().CountAsync()).Should().Be(2);
     }
 
     private async Task<(Guid First, Guid Second)> SeedDuplicateCarbsAsync(Guid tenant, DateTime at)
@@ -211,14 +244,7 @@ public class DedupReconcileLockTests(DedupReconcileLockTests.Database database)
         var tenant = Guid.NewGuid();
         await using var conn = new NpgsqlConnection(database.MigratorConnectionString);
         await conn.OpenAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@id, @slug, 'dedup-reconcile-lock-test', true, now(), now())
-            """;
-        cmd.Parameters.Add(new NpgsqlParameter("@id", tenant));
-        cmd.Parameters.Add(new NpgsqlParameter("@slug", $"dedup-lock-{tenant:N}"));
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"dedup-lock-{tenant:N}", "dedup-reconcile-lock-test");
         return tenant;
     }
 }

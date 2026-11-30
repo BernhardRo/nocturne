@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Realtime;
@@ -17,6 +18,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
+using Nocturne.Infrastructure.Data.Repositories;
 using V1 = Nocturne.API.Controllers.V1;
 using V4 = Nocturne.API.Controllers.V4.Health;
 
@@ -43,10 +45,9 @@ public class ActivityStoredRecordScopeTests
     public ActivityStoredRecordScopeTests()
     {
         _decomposer = new(
-            Mock.Of<INocturneDbContextFactory>(),
+            new ActivityRecordRepository(Mock.Of<INocturneDbContextFactory>(), TimeProvider.System),
             Mock.Of<IStateSpanRepository>(),
-            _sleep.Object,
-            TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+            _sleep.Object, TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessDocuments(It.IsAny<IEnumerable<Activity>>()))
             .Returns((IEnumerable<Activity> a) => a);
@@ -199,7 +200,7 @@ public class ActivityStoredRecordScopeTests
 
     private static void Forbidden(object? result, string missingScope)
     {
-        var forbidden = result.Should().BeOfType<ObjectResult>().Subject;
+        var forbidden = result.Should().BeOfType<ScopeForbiddenResult>().Subject;
         forbidden.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
         System.Text.Json.JsonSerializer.Serialize(forbidden.Value).Should().Contain(missingScope);
     }

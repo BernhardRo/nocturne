@@ -2,10 +2,14 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Core.Models.V4;
+using Nocturne.Core.Contracts.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Logging;
 
 namespace Nocturne.Connectors.Core.Tests.Services;
 
@@ -17,44 +21,47 @@ public class PublishRecordTypePathTests
 {
     private sealed class PublishedRecord;
 
+    [ConnectorRegistration("Probe", "probe", "PROBE", "Probe")]
     private sealed class TestConfig : BaseConnectorConfiguration;
 
-    /// <summary>Captures the messages the shared publish path logs, which no fixture otherwise sees.</summary>
-    private sealed class RecordingLogger : ILogger<TestConnectorService>
+    private sealed class PublisherBehaviour
     {
-        public List<string> Messages { get; } = [];
+        public bool Succeeds { get; set; } = true;
 
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool Throws { get; set; }
 
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter)
-            => Messages.Add(formatter(state, exception));
+        public Task<bool> Answer() =>
+            Throws ? throw new InvalidOperationException("publisher exploded") : Task.FromResult(Succeeds);
     }
 
     private sealed class TestConnectorService : BaseConnectorService<TestConfig>
     {
         private readonly Func<SyncResult, CancellationToken, Task> _syncBody;
+        private readonly PublisherBehaviour _behaviour;
 
         public TestConnectorService(
             Func<SyncResult, CancellationToken, Task> syncBody,
             ILogger<TestConnectorService>? logger = null)
+            : this(syncBody, logger, new PublisherBehaviour())
+        {
+        }
+
+        private TestConnectorService(
+            Func<SyncResult, CancellationToken, Task> syncBody,
+            ILogger<TestConnectorService>? logger,
+            PublisherBehaviour behaviour)
             : base(new HttpClient(),
                 new ConnectorServerResolver<TestConfig>(null, null, null),
-                logger ?? NullLogger<TestConnectorService>.Instance)
+                logger ?? NullLogger<TestConnectorService>.Instance,
+                new RecordingRetryDelayStrategy(),
+                PublisherAnswering(behaviour))
         {
             _syncBody = syncBody;
+            _behaviour = behaviour;
         }
 
         protected override string ConnectorSource => "test";
         public override string ServiceName => "Test";
-
-        public override Task<bool> AuthenticateAsync() => Task.FromResult(true);
 
         protected override async Task<SyncResult> PerformSyncInternalAsync(
             SyncRequest request,
@@ -66,6 +73,10 @@ public class PublishRecordTypePathTests
             return result;
         }
 
+        /// <summary>
+        ///     Publishes <paramref name="records"/> as the record type that <paramref name="dataType"/>
+        ///     defaults to: sensor glucose for Glucose, boluses for Boluses.
+        /// </summary>
         public Task<bool> PublishAsync(
             SyncResult result,
             SyncDataType dataType,
@@ -73,18 +84,49 @@ public class PublishRecordTypePathTests
             List<PublishedRecord> records,
             bool publishSucceeds = true,
             CancellationToken cancellationToken = default)
-            => PublishRecordTypeAsync(result, dataType, activeTypes, records,
-                (_, _, _) => Task.FromResult(publishSucceeds),
-                new TestConfig(), cancellationToken);
+        {
+            _behaviour.Succeeds = publishSucceeds;
+            return dataType switch
+            {
+                SyncDataType.Glucose => PublishRecordTypeAsync(result, activeTypes,
+                    records.Select(_ => new SensorGlucose()).ToList(), new TestConfig(), cancellationToken),
+                SyncDataType.Boluses => PublishRecordTypeAsync(result, activeTypes,
+                    records.Select(_ => new Bolus()).ToList(), new TestConfig(), cancellationToken),
+                _ => throw new ArgumentOutOfRangeException(nameof(dataType)),
+            };
+        }
 
         public Task<bool> PublishThrowingAsync(
             SyncResult result,
             SyncDataType dataType,
             HashSet<SyncDataType> activeTypes,
             List<PublishedRecord> records)
-            => PublishRecordTypeAsync(result, dataType, activeTypes, records,
-                (_, _, _) => throw new InvalidOperationException("publisher exploded"),
-                new TestConfig(), CancellationToken.None);
+        {
+            _behaviour.Throws = true;
+            return PublishAsync(result, dataType, activeTypes, records);
+        }
+
+        private static IConnectorPublisher PublisherAnswering(PublisherBehaviour behaviour)
+        {
+            var glucose = new Mock<IGlucosePublisher>();
+            glucose
+                .Setup(g => g.PublishSensorGlucoseAsync(
+                    It.IsAny<IEnumerable<SensorGlucose>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(behaviour.Answer);
+            var treatments = new Mock<ITreatmentPublisher>();
+            treatments
+                .Setup(t => t.PublishBolusesAsync(
+                    It.IsAny<IEnumerable<Bolus>>(), It.IsAny<string>(), It.IsAny<WriteOrigin>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns(behaviour.Answer);
+
+            var publisher = new Mock<IConnectorPublisher>();
+            publisher.SetupGet(p => p.IsAvailable).Returns(true);
+            publisher.SetupGet(p => p.Glucose).Returns(glucose.Object);
+            publisher.SetupGet(p => p.Treatments).Returns(treatments.Object);
+            return publisher.Object;
+        }
     }
 
     private static Task<SyncResult> RunAsync(
@@ -176,7 +218,7 @@ public class PublishRecordTypePathTests
     {
         // Arrange: the empty path records its zero without logging, so a run over quiet types does
         // not fill the log with "Synced 0" lines it has nothing to say about.
-        var logger = new RecordingLogger();
+        var logger = new ListLogger<TestConnectorService>();
         var active = new HashSet<SyncDataType> { SyncDataType.Glucose, SyncDataType.Boluses };
         var service = new TestConnectorService((_, _) => Task.CompletedTask, logger);
         var result = new SyncResult { Success = true };
@@ -196,7 +238,7 @@ public class PublishRecordTypePathTests
     {
         // Arrange: the log says "Synced", so it must not appear for a batch the publisher refused —
         // a triage reading it would take the records for stored.
-        var logger = new RecordingLogger();
+        var logger = new ListLogger<TestConnectorService>();
         var active = new HashSet<SyncDataType> { SyncDataType.Boluses };
         var service = new TestConnectorService((_, _) => Task.CompletedTask, logger);
         var result = new SyncResult { Success = true };
@@ -279,7 +321,7 @@ public class PublishRecordTypePathTests
         // Assert: the run's own terminal message is not a publish message
         var publishes = reported.Where(e => e.MessageType == SyncMessageType.PublishingDataType).ToList();
         publishes.Should().HaveCount(2);
-        publishes.Should().OnlyContain(e => e.Phase == SyncPhase.Syncing && e.ConnectorId == "test");
+        publishes.Should().OnlyContain(e => e.Phase == SyncPhase.Syncing && e.ConnectorId == "probe");
         publishes[0].MessageParams.Should().Contain("dataType", nameof(SyncDataType.Glucose))
             .And.Contain("count", "2");
         publishes[1].MessageParams.Should().Contain("dataType", nameof(SyncDataType.Boluses))

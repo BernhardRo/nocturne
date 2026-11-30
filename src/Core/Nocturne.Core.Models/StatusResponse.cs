@@ -19,23 +19,29 @@ public class StatusResponse
     public string? Name { get; set; }
 
     /// <summary>
-    /// Nightscout version
+    /// The Nightscout release Nocturne matches, <see cref="Nocturne.Core.Constants.ApplicationConstants.NightscoutApi.CompatibleVersion"/>
     /// </summary>
     [JsonPropertyName("version")]
     public string? Version { get; set; }
+
+    /// <summary>
+    /// Nocturne's own release version
+    /// </summary>
+    [JsonPropertyName("nocturneVersion")]
+    public string? NocturneVersion { get; set; }
 
     [JsonPropertyName("apiVersion")]
     public string? ApiVersion { get; set; }
 
     [JsonPropertyName("serverTime")]
-    public DateTime ServerTime { get; set; } = DateTime.UtcNow;
+    public DateTime ServerTime { get; set; }
 
     /// <summary>
     /// Server time as Unix milliseconds since epoch.
     /// Computed from <see cref="ServerTime"/>.
     /// </summary>
     [JsonPropertyName("serverTimeEpoch")]
-    public long ServerTimeEpoch => ((DateTimeOffset)ServerTime).ToUnixTimeMilliseconds();
+    public long ServerTimeEpoch => ServerTime.ToMills();
 
     [JsonPropertyName("enabled")]
     public string[]? Enabled { get; set; }
@@ -62,7 +68,7 @@ public class StatusResponse
     public bool? BoluscalcEnabled { get; set; }
 
     /// <summary>
-    /// Authorized status (null when unauthenticated).
+    /// The token exchange for the request's <c>?token=</c>, else null.
     /// Always serialized for Nightscout compatibility.
     /// </summary>
     [JsonPropertyName("authorized")]
@@ -97,6 +103,22 @@ public class StatusResponse
     public DateTime? NextResetAt { get; set; }
 
     /// <summary>
+    /// When the demo clinic persona's saved views and flag rules next go back to their seeds (null if those resets
+    /// are off or not a demo).
+    /// </summary>
+    [JsonPropertyName("nextVisitorResetAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTime? NextVisitorResetAt { get; set; }
+
+    /// <summary>
+    /// What this demo tenant is to the demo, a <see cref="Demo.DemoTenantKind"/> value: only the host serves demo sessions
+    /// (null if not a demo).
+    /// </summary>
+    [JsonPropertyName("demoKind")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DemoKind { get; set; }
+
+    /// <summary>
     /// Whether this tenant grants read access to anonymous (unauthenticated) callers —
     /// i.e. the tenant's public subject carries a read permission. The web app uses this
     /// per-tenant signal to decide whether an anonymous visitor may view the dashboard or
@@ -114,4 +136,15 @@ public class StatusResponse
     /// </summary>
     [JsonPropertyName("tenantSlug")]
     public string? TenantSlug { get; set; }
+
+    /// <summary>
+    /// A shallow copy carrying <paramref name="authorized"/>. The status is cached per tenant and
+    /// shared by every caller, so a caller's token never goes on the cached instance.
+    /// </summary>
+    public StatusResponse WithAuthorized(AuthorizationResponse authorized)
+    {
+        var copy = (StatusResponse)MemberwiseClone();
+        copy.Authorized = authorized;
+        return copy;
+    }
 }

@@ -1,3 +1,13 @@
+<script module lang="ts">
+  import type {
+    AvailableConnector,
+    ConnectorStatusDto,
+  } from "@nocturne/api-client";
+
+  export type ConnectorStatusWithDescription = ConnectorStatusDto &
+    Pick<AvailableConnector, "description">;
+</script>
+
 <script lang="ts">
   import { ConnectorState, ConnectorReachability } from "#lib/constants/connector-states.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -6,10 +16,10 @@
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Separator } from "#lib/components/ui/separator/index.js";
   import * as Tooltip from "#lib/components/ui/tooltip/index.js";
-  import { getDataTypeLabel } from "#lib/utils/data-type-labels.js";
+  import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
   import { triggerConnectorSync } from "#lib/api/generated/services.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { canManageConnectors } from "#lib/authorization/connector-management.js";
+  import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
   import Cloud from "@lucide/svelte/icons/cloud";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -25,13 +35,11 @@
     SyncDataType,
     type ConnectorCapabilities,
     type SyncResult,
-  } from "#lib/api/generated/nocturne-api-client.js";
-  import type { SyncRequestInput } from "#lib/api/generated/schemas.js";
-  import type { ConnectorStatusWithDescription } from "./ServerConnectorsCard.svelte";
-  import {
-    formatNumber,
-    relativeAge,
-  } from "#lib/utils/formatting.js";
+  } from "@nocturne/api-client";
+  import type { SyncRequestInput } from "@nocturne/api-client/schemas";
+  import { formatNumber } from "#lib/utils/formatting.js";
+  import ConnectionTime from "./ConnectionTime.svelte";
+  import HistoryReach from "./HistoryReach.svelte";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
 
   interface Props {
@@ -48,8 +56,8 @@
     onSyncComplete,
   }: Props = $props();
 
-  const canManage = $derived(
-    canManageConnectors(
+  const canSync = $derived(
+    canSetUpConnectors(
       page.data.effectivePermissions,
       page.data.refusedAsDemoSubject
     )
@@ -229,15 +237,10 @@
               class="rounded-lg border border-info/30 bg-info/10 p-3 text-xs text-info"
             >
               Historical sync is not supported for this connector.
-              {#if selectedConnectorCapabilities.maxHistoricalDays}
-                Recent data only (last {selectedConnectorCapabilities.maxHistoricalDays}
-                days).
-              {/if}
             </div>
-          {:else if selectedConnectorCapabilities.maxHistoricalDays}
+          {:else if selectedConnectorCapabilities.supportsHistoricalSync}
             <div class="text-xs text-muted-foreground">
-              Historical sync limited to the last {selectedConnectorCapabilities.maxHistoricalDays}
-              days.
+              <HistoryReach reach={selectedConnectorCapabilities.historyReach} />
             </div>
           {/if}
         {/if}
@@ -302,7 +305,7 @@
                       </div>
                       {#each Object.entries(selectedConnector.totalItemsBreakdown) as [type, count] (type)}
                         <div class="flex justify-between gap-4 text-xs">
-                          <span>{getDataTypeLabel(type)}</span>
+                          <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
                             {formatNumber(count)}
                           </span>
@@ -338,7 +341,7 @@
                       </div>
                       {#each Object.entries(selectedConnector.itemsLast24HoursBreakdown) as [type, count] (type)}
                         <div class="flex justify-between gap-4 text-xs">
-                          <span>{getDataTypeLabel(type)}</span>
+                          <span>{dataTypeLabel(type)}</span>
                           <span class="font-mono">
                             {formatNumber(count)}
                           </span>
@@ -357,7 +360,7 @@
                   Last record received
                 </span>
                 <span class="font-medium">
-                  {relativeAge(selectedConnector.lastEntryTime, { fallback: "Never" })}
+                  <ConnectionTime at={selectedConnector.lastEntryTime} fallback="Never" />
                 </span>
               </div>
             {/if}
@@ -367,7 +370,7 @@
                   Last successful sync
                 </span>
                 <span class="font-medium">
-                  {relativeAge(selectedConnector.lastSuccessfulSync, { fallback: "Never" })}
+                  <ConnectionTime at={selectedConnector.lastSuccessfulSync} fallback="Never" />
                 </span>
               </div>
             {/if}
@@ -377,7 +380,7 @@
                   Last sync attempt
                 </span>
                 <span class="font-medium text-destructive">
-                  {relativeAge(selectedConnector.lastSyncAttempt, { fallback: "Never" })}
+                  <ConnectionTime at={selectedConnector.lastSyncAttempt} fallback="Never" />
                 </span>
               </div>
             {/if}
@@ -397,13 +400,19 @@
           </div>
         {/if}
 
-        {#if canManage && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
+        {#if canSync && (selectedConnector.isHealthy || selectedConnector.state === ConnectorState.Configured) && selectedConnector.state !== ConnectorState.Offline && (selectedConnectorCapabilities?.supportsManualSync ?? true)}
           <Separator />
 
           <div class="@container space-y-3">
             <div class="flex items-center gap-2">
               <Download class="h-4 w-4" />
-              <h4 class="font-medium text-sm">Manual sync</h4>
+              <h4 class="font-medium text-sm">
+                {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
+                  Sync recent data
+                {:else}
+                  Sync a date range
+                {/if}
+              </h4>
             </div>
             {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
               <p class="text-xs text-muted-foreground">
@@ -472,7 +481,11 @@
                 Syncing...
               {:else}
                 <RefreshCw class="h-3 w-3" />
-                Sync now
+                {#if selectedConnectorCapabilities?.supportsHistoricalSync === false}
+                  Sync recent data
+                {:else}
+                  Sync a date range
+                {/if}
               {/if}
             </Button>
           </div>

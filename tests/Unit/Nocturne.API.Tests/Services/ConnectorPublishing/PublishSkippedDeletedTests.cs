@@ -2,7 +2,6 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.EntityFrameworkCore;
 using Moq;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.Entries;
@@ -124,15 +123,20 @@ public class PublishSkippedDeletedTests : IDisposable
         _tally.SkippedDeleted.Should().Be(1);
     }
 
-    private TreatmentPublisher TreatmentPublisherOver(Mock<ITreatmentService> service) =>
-        new(
+    private TreatmentPublisher TreatmentPublisherOver(Mock<ITreatmentService> service)
+    {
+        service
+            .Setup(s => s.ResolveStoredIdentitiesAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Treatment>());
+        return new(
             service.Object,
             Mock.Of<IBolusRepository>(), Mock.Of<ICarbIntakeRepository>(), Mock.Of<IBGCheckRepository>(),
             Mock.Of<IBolusCalculationRepository>(), Mock.Of<ITempBasalRepository>(),
             Mock.Of<IBasalInjectionRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
             Mock.Of<IPatientInsulinRepository>(), Mock.Of<IBasalRateResolver>(), Mock.Of<ITherapySettingsResolver>(),
             Mock.Of<IPatientDeviceStamper>(), Mock.Of<IAuditContext>(), _tally,
-            Mock.Of<ITenantAccessor>(), NullLogger<TreatmentPublisher>.Instance);
+            new SettableTenantAccessor(), NullLogger<TreatmentPublisher>.Instance);
+    }
 
     [Fact]
     public async Task Device_statuses_the_user_deleted_are_counted_through_the_device_status_service()
@@ -147,7 +151,7 @@ public class PublishSkippedDeletedTests : IDisposable
             deviceStatuses.Object, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             Mock.Of<IAuditContext>(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), _tally,
-            Mock.Of<ITenantAccessor>(), NullLogger<DevicePublisher>.Instance);
+            new SettableTenantAccessor(), NullLogger<DevicePublisher>.Instance);
 
         var published = await publisher.PublishDeviceStatusAsync(
             [new DeviceStatus { Id = "ds-1" }, new DeviceStatus { Id = "ds-2" }], "nightscout", WriteOrigin.Backfill);
@@ -168,7 +172,7 @@ public class PublishSkippedDeletedTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
-            Mock.Of<ICanonicalAlertEvaluator>(), audit, _tally, Mock.Of<ITenantAccessor>(), NullLogger<GlucosePublisher>.Instance);
+            entryService, new DecomposedEntryKeys(ctxFactory), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            audit, _tally, new SettableTenantAccessor(), NullLogger<GlucosePublisher>.Instance);
     }
 }

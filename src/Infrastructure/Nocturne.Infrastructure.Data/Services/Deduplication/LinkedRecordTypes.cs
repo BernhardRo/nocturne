@@ -5,9 +5,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
-using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
-using Nocturne.Infrastructure.Data.Mappers;
 using static Nocturne.Infrastructure.Data.Services.Deduplication.DuplicateMatching;
 
 namespace Nocturne.Infrastructure.Data.Services.Deduplication;
@@ -65,53 +63,56 @@ public static class LinkedRecordTypes
     internal static string WriteLockKey(Guid tenantId) => $"dedup:{tenantId}";
 
     /// <summary>
-    /// Loads the full set of data sources behind each of the given canonical groups. The whole
-    /// group is read rather than just the links inside a matching window, so a same-source record
-    /// sitting outside the window still blocks a wide match. A group in <paramref name="unlinked"/> is
-    /// not stored and its one record is its source.
+    /// Every member of each of the given canonical groups. The whole group is read rather than just
+    /// the links inside a matching window, so a same-source record sitting outside the window still
+    /// blocks a wide match. A group in <paramref name="unlinked"/> is not stored and its one record is
+    /// its only member.
     /// </summary>
-    internal static async Task<Dictionary<Guid, HashSet<string>>> LoadGroupSourcesAsync(
+    internal static async Task<Dictionary<Guid, List<GroupMember>>> LoadGroupMembersAsync(
         NocturneDbContext db,
         string recordTypeStr,
         List<Guid> canonicalIds,
         IReadOnlyDictionary<Guid, LinkedRecordEntity> unlinked,
         CancellationToken ct)
     {
-        var sourcesByCanonical = new Dictionary<Guid, HashSet<string>>();
-        void Add(Guid canonicalId, string dataSource)
+        var membersByCanonical = new Dictionary<Guid, List<GroupMember>>();
+        void Add(Guid canonicalId, Guid recordId, string dataSource)
         {
-            if (!sourcesByCanonical.TryGetValue(canonicalId, out var sources))
+            if (!membersByCanonical.TryGetValue(canonicalId, out var members))
             {
-                sources = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                sourcesByCanonical[canonicalId] = sources;
+                members = [];
+                membersByCanonical[canonicalId] = members;
             }
 
-            sources.Add(dataSource);
+            members.Add(new GroupMember(recordId, dataSource));
         }
 
         var stored = new List<Guid>();
         foreach (var canonicalId in canonicalIds)
         {
             if (unlinked.TryGetValue(canonicalId, out var link))
-                Add(canonicalId, link.DataSource);
+                Add(canonicalId, link.RecordId, link.DataSource);
             else
                 stored.Add(canonicalId);
         }
 
         if (stored.Count == 0)
-            return sourcesByCanonical;
+            return membersByCanonical;
 
         var rows = await db.LinkedRecords
             .AsNoTracking()
             .Where(lr => lr.RecordType == recordTypeStr && stored.Contains(lr.CanonicalId))
-            .Select(lr => new { lr.CanonicalId, lr.DataSource })
+            .Select(lr => new { lr.CanonicalId, lr.RecordId, lr.DataSource })
             .ToListAsync(ct);
 
         foreach (var row in rows)
-            Add(row.CanonicalId, row.DataSource);
+            Add(row.CanonicalId, row.RecordId, row.DataSource);
 
-        return sourcesByCanonical;
+        return membersByCanonical;
     }
+
+    /// <summary>A record linked into a canonical group, and the source that wrote it.</summary>
+    internal sealed record GroupMember(Guid RecordId, string DataSource);
 
     /// <summary>
     /// The <see cref="RecordType"/> a <c>linked_records.record_type</c> string names, or null when
@@ -132,15 +133,9 @@ public static class LinkedRecordTypes
 
     /// <summary>
     /// Loads, for each requested record id, its <see cref="MatchCriteria"/> and whether the
-    /// underlying record is soft-deleted. Soft-deleted rows are included via
-    /// <c>IgnoreQueryFilters</c>; record types without a <c>DeletedAt</c> column report
-    /// <see cref="RecordInfo.IsDeleted"/> as <see langword="false"/>.
-    /// <para>
-    /// The global query filter combines tenant scoping (<c>TenantId == this.TenantId</c>) with
-    /// the soft-delete predicate (<c>DeletedAt == null</c>) and <c>IgnoreQueryFilters</c> drops
-    /// both. To bypass only the soft-delete filter, each query re-applies the tenant predicate
-    /// (<c>e.TenantId == db.TenantId</c>) explicitly so cross-tenant rows can never leak in.
-    /// </para>
+    /// underlying record is soft-deleted. Soft-deleted rows are included
+    /// (<see cref="HistoryPage.IncludingDeleted{T}"/>); record types without a <c>DeletedAt</c>
+    /// column report <see cref="RecordInfo.IsDeleted"/> as <see langword="false"/>.
     /// <para>
     /// Read with the history clamp lifted (<see cref="HistoryClampLiftExtensions"/>): a clamped
     /// caller's upload must still match a copy older than its window.
@@ -153,48 +148,22 @@ public static class LinkedRecordTypes
         if (ids.Count == 0)
             return new Dictionary<Guid, RecordInfo>();
 
-        return await db.WriteWithHistoryClampLiftedAsync(token => recordType switch
-        {
-            RecordType.SensorGlucose => LoadAsync<SensorGlucoseEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.Bolus => LoadAsync<BolusEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.CarbIntake => LoadAsync<CarbIntakeEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.BGCheck => LoadAsync<BGCheckEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.DeviceEvent => LoadAsync<DeviceEventEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.Note => LoadAsync<NoteEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.BolusCalculation => LoadAsync<BolusCalculationEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.TempBasal => LoadAsync<TempBasalEntity>(db, MatchCriteriaMapper.From, ids, token),
-            RecordType.StateSpan => LoadStateSpanInfoAsync(db, ids, token),
-            _ => Task.FromResult(new Dictionary<Guid, RecordInfo>()),
-        }, ct);
+        return V4RecordTables.Of(recordType) is { } table
+            ? await db.WriteWithHistoryClampLiftedAsync(token => table.RecordInfoAsync(db, ids, token), ct)
+            : new Dictionary<Guid, RecordInfo>();
     }
 
     /// <summary>
-    /// Loads the criteria and soft-deleted status of every requested row of one entity type.
+    /// Every requested row of one entity type, soft-deleted included, as <paramref name="info"/> reads it.
     /// </summary>
-    private static async Task<Dictionary<Guid, RecordInfo>> LoadAsync<TEntity>(
+    internal static async Task<Dictionary<Guid, RecordInfo>> LoadAsync<TEntity>(
         NocturneDbContext db,
-        Func<TEntity, MatchCriteria> toCriteria, HashSet<Guid> ids, CancellationToken ct)
-        where TEntity : class, IV4Entity
+        Func<TEntity, RecordInfo> info, HashSet<Guid> ids, CancellationToken ct)
+        where TEntity : class, ITenantScoped, ISoftDeletable, IIdentified
     {
-        var records = await db.Set<TEntity>().AsNoTracking().IgnoreQueryFilters()
-            .Where(e => e.TenantId == db.TenantId && ids.Contains(e.Id)).ToListAsync(ct);
-        return records.ToDictionary(e => e.Id, e => new RecordInfo(toCriteria(e), e.DeletedAt != null));
-    }
-
-    /// <summary>
-    /// State spans are loaded apart from <see cref="LoadAsync{TEntity}"/> because
-    /// <see cref="StateSpanEntity"/> is keyed by <c>OriginalId</c> rather than the
-    /// <c>LegacyId</c> that <see cref="IV4Entity"/> requires.
-    /// </summary>
-    private static async Task<Dictionary<Guid, RecordInfo>> LoadStateSpanInfoAsync(
-        NocturneDbContext db,
-        HashSet<Guid> ids, CancellationToken ct)
-    {
-        var records = await db.StateSpans.AsNoTracking().IgnoreQueryFilters()
-            .Where(s => s.TenantId == db.TenantId && ids.Contains(s.Id)).ToListAsync(ct);
-        return records.ToDictionary(s => s.Id,
-            s => new RecordInfo(
-                MatchCriteriaMapper.From(s), s.DeletedAt != null, new SpanEnd(s.SupersededById, s.EndTimestamp)));
+        var records = await db.Set<TEntity>().AsNoTracking().IncludingDeleted()
+            .Where(e => ids.Contains(e.Id)).ToListAsync(ct);
+        return records.ToDictionary(e => e.Id, info);
     }
 
     /// <summary>Rows <see cref="TypePhase.Pages"/> reads per page.</summary>
@@ -241,7 +210,7 @@ public static class LinkedRecordTypes
     /// <paramref name="id"/> serves the same two purposes, and <paramref name="createdAt"/> is the
     /// insert stamp <see cref="SingletonLinkRetention"/> is measured on.
     /// </summary>
-    private static TypePhase Phase<TEntity>(
+    internal static TypePhase Phase<TEntity>(
         RecordType recordType,
         string name,
         Func<NocturneDbContext, IQueryable<TEntity>> set,
@@ -254,9 +223,9 @@ public static class LinkedRecordTypes
         var eventTime = timestamp.Compile();
         var recordId = id.Compile();
         var key = RecordTypeKeys.Key(recordType);
-        var timestampName = MemberName(timestamp);
-        var idName = MemberName(id);
-        var createdAtName = MemberName(createdAt);
+        var timestampName = V4RecordTables.MemberName(timestamp);
+        var idName = V4RecordTables.MemberName(id);
+        var createdAtName = V4RecordTables.MemberName(createdAt);
 
         DeduplicationInput ToInput(TEntity e) => new(
             recordId(e),
@@ -284,17 +253,11 @@ public static class LinkedRecordTypes
                     .IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey])
                     .Where(e => EF.Property<DateTime>(e, createdAtName) < createdBefore
                         && !context.LinkedRecords.Any(lr =>
-                            lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)));
-                if (fromMills is { } from)
-                {
-                    var fromTime = DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime;
-                    query = query.Where(e => EF.Property<DateTime>(e, timestampName) >= fromTime);
-                }
-                if (toMills is { } to)
-                {
-                    var toTime = DateTimeOffset.FromUnixTimeMilliseconds(to).UtcDateTime;
-                    query = query.Where(e => EF.Property<DateTime>(e, timestampName) <= toTime);
-                }
+                            lr.RecordType == key && lr.RecordId == EF.Property<Guid>(e, idName)))
+                    .InWindow(
+                        e => EF.Property<DateTime>(e, timestampName),
+                        fromMills?.ToUtcDateTime(),
+                        toMills?.ToUtcDateTime());
 
                 return (await query.ToListAsync(ct)).Select(e => new LinkedRecordEntity
                 {
@@ -326,7 +289,7 @@ public static class LinkedRecordTypes
         DateTime? after,
         [EnumeratorCancellation] CancellationToken ct) where TEntity : class
     {
-        var timestampProperty = MemberName(timestamp);
+        var timestampProperty = V4RecordTables.MemberName(timestamp);
         var eventTime = timestamp.Compile();
         var ordered = set
             .AsNoTracking()
@@ -362,39 +325,10 @@ public static class LinkedRecordTypes
     }
 
     /// <summary>
-    /// Every record type deduplication links, in the order a full run passes over them. MeterGlucose
-    /// has no <see cref="RecordType"/> value and is not deduplicated.
+    /// Every record type deduplication links, in the order a full run passes over them
+    /// (<see cref="V4RecordTables.Deduplicated"/>).
     /// </summary>
-    internal static readonly TypePhase[] TypePhases =
-    [
-        Phase(RecordType.SensorGlucose, "SensorGlucose",
-            static c => c.SensorGlucose, static e => e.Timestamp,
-            static e => e.Id, static e => e.SysCreatedAt, static e => e.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.Bolus, "Boluses",
-            static c => c.Boluses, static b => b.Timestamp,
-            static b => b.Id, static b => b.SysCreatedAt, static b => b.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.CarbIntake, "CarbIntakes",
-            static c => c.CarbIntakes, static c => c.Timestamp,
-            static c => c.Id, static c => c.SysCreatedAt, static c => c.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.BGCheck, "BGChecks",
-            static c => c.BGChecks, static bg => bg.Timestamp,
-            static bg => bg.Id, static bg => bg.SysCreatedAt, static bg => bg.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.DeviceEvent, "DeviceEvents",
-            static c => c.DeviceEvents, static d => d.Timestamp,
-            static d => d.Id, static d => d.SysCreatedAt, static d => d.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.Note, "Notes",
-            static c => c.Notes, static n => n.Timestamp,
-            static n => n.Id, static n => n.SysCreatedAt, static n => n.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.BolusCalculation, "BolusCalculations",
-            static c => c.BolusCalculations, static bc => bc.Timestamp,
-            static bc => bc.Id, static bc => bc.SysCreatedAt, static bc => bc.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.TempBasal, "TempBasals",
-            static c => c.TempBasals, static t => t.Timestamp,
-            static t => t.Id, static t => t.SysCreatedAt, static t => t.DataSource, MatchCriteriaMapper.From),
-        Phase(RecordType.StateSpan, "StateSpans",
-            static c => c.StateSpans, static s => s.StartTimestamp,
-            static s => s.Id, static s => s.CreatedAt, static s => s.Source, MatchCriteriaMapper.From)
-    ];
+    internal static readonly TypePhase[] TypePhases = [.. V4RecordTables.Deduplicated.Select(static t => t.CreatePhase())];
 
     /// <summary>
     /// The record types deduplication links, in <see cref="TypePhases"/> order. Internal so a test can
@@ -415,7 +349,7 @@ public static class LinkedRecordTypes
     /// The <see cref="RecordTypeKeys"/> key the rows of <paramref name="entityType"/> are linked
     /// under, or null for a type deduplication does not cover. A hard delete of such rows deletes
     /// their links with them (<see cref="RetentionPurgeExtensions.PurgeOlderThanAsync"/>,
-    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}"/>).
+    /// <see cref="PurgeExtensions.PurgeAsync{TEntity}(DbSet{TEntity}, Expression{Func{TEntity, bool}}, CancellationToken)"/>).
     /// </summary>
     public static string? LinkedRecordTypeKeyOf(Type entityType) =>
         DuplicateGroupPrimaries.RecordTypeOf(entityType) is { } recordType ? RecordTypeKeys.Key(recordType) : null;
@@ -450,16 +384,4 @@ public static class LinkedRecordTypes
     internal static IQueryable<LinkedRecordEntity> OrphanedLinksOf(
         NocturneDbContext context, RecordType recordType) =>
         TypePhases.Single(p => p.RecordType == recordType).OrphanedLinks(context);
-
-    /// <summary>
-    /// The property <paramref name="member"/> reads. One query shape serves every entity type, so a
-    /// column arrives as a property name rather than an expression to compose into it.
-    /// </summary>
-    private static string MemberName<TEntity, TValue>(Expression<Func<TEntity, TValue>> member) =>
-        member.Body is MemberExpression access
-            ? access.Member.Name
-            : throw new ArgumentException(
-                "The expression must be a simple member access (e => e.Timestamp): the query reads "
-                + "that property by name.",
-                nameof(member));
 }

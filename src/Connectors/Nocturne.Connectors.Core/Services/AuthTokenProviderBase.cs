@@ -6,6 +6,7 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -20,7 +21,8 @@ public abstract class AuthTokenProviderBase<TConfig>(
     IConnectorTokenCache tokenCache,
     IConnectorServerResolver<TConfig> serverResolver,
     ITenantAccessor tenantAccessor,
-    ILogger logger)
+    ILogger logger,
+    IRetryDelayStrategy retryDelayStrategy)
     : IAuthTokenProvider, IDisposable
     where TConfig : BaseConnectorConfiguration
 {
@@ -29,6 +31,13 @@ public abstract class AuthTokenProviderBase<TConfig>(
     protected readonly IConnectorServerResolver<TConfig> _serverResolver = serverResolver ?? throw new ArgumentNullException(nameof(serverResolver));
     protected readonly ITenantAccessor _tenantAccessor = tenantAccessor ?? throw new ArgumentNullException(nameof(tenantAccessor));
     protected readonly ILogger _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+
+    /// <summary>
+    ///     The delay between login attempts of <see cref="ExecuteWithRetryAsync{T}"/>, for a provider
+    ///     that runs <see cref="ConnectorRetryLoop"/> itself.
+    /// </summary>
+    protected IRetryDelayStrategy RetryDelayStrategy { get; } =
+        retryDelayStrategy ?? throw new ArgumentNullException(nameof(retryDelayStrategy));
     private bool _disposed;
 
     /// <summary>
@@ -43,6 +52,19 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     <see cref="RecordLoginAnswer(bool)"/>.
     /// </summary>
     private bool _attemptRefusedCredentials;
+
+    /// <summary>
+    ///     Whether any request sent by <see cref="SendSignInRequestAsync"/> in the current login attempt
+    ///     ended in a transport failure or a retryable status that its client's retry handler had
+    ///     already retried.
+    /// </summary>
+    private bool _attemptSpentByRetryHandler;
+
+    /// <summary>
+    ///     What the provider found out about a refusal during the current login, added to the refused
+    ///     message; see <see cref="RecordRefusalHint"/>.
+    /// </summary>
+    private string? _refusalHint;
 
     /// <summary>
     ///     How much a failed login says about the credentials. Only a source that refused them earns
@@ -132,6 +154,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             _logger.LogDebug("Token expired or missing, acquiring new token for {ProviderName}", GetType().Name);
 
             _signInFailure = null;
+            _refusalHint = null;
             var result = await AcquireTokenAsync(config, cancellationToken);
 
             if (result.Token != null)
@@ -155,7 +178,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             return null;
         }
         // A withdrawn run is not a failed sign-in, so its cancellation travels instead of becoming a null token.
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogError(ex, "Error acquiring token for {ProviderName}", GetType().Name);
             if (RethrowTokenAcquisitionExceptions)
@@ -186,18 +209,27 @@ public abstract class AuthTokenProviderBase<TConfig>(
     ///     skip the provider and a cache write would overwrite the tenant's live session.
     /// </summary>
     /// <param name="config">The configuration carrying the credentials to verify.</param>
-    /// <returns>Whether the provider issued a token for the credentials.</returns>
-    public async Task<bool> VerifyCredentialsAsync(TConfig config, CancellationToken cancellationToken = default)
+    /// <returns>
+    ///     Verified, or failed with the reason <see cref="SignInFailureReason"/> gives a sync that
+    ///     failed the same way.
+    /// </returns>
+    public async Task<ConnectorCredentialVerificationResult> VerifyCredentialsAsync(
+        TConfig config, CancellationToken cancellationToken = default)
     {
+        _signInFailure = null;
+        _refusalHint = null;
         try
         {
             var result = await AcquireTokenAsync(config, cancellationToken);
-            return !string.IsNullOrEmpty(result.Token);
+            if (!string.IsNullOrEmpty(result.Token))
+                return ConnectorCredentialVerificationResult.Verified();
+
+            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             _logger.LogWarning(ex, "Credential verification failed for {ProviderName}", GetType().Name);
-            return false;
+            return ConnectorCredentialVerificationResult.Failed(SignInFailureReason);
         }
     }
 
@@ -242,6 +274,12 @@ public abstract class AuthTokenProviderBase<TConfig>(
         ?? ConnectorName;
 
     /// <summary>
+    ///     The settings a refused sign-in depends on, as the refused message tells the tenant to check
+    ///     them. A provider whose sign-in depends on more than the username and password names them.
+    /// </summary>
+    protected virtual string SignInSettings => "the username and password";
+
+    /// <summary>
     ///     What the tenant is told when a login gets no token. Deliberately carries no status code
     ///     and none of the source's own error text: the reader is managing their own diabetes data,
     ///     and the sign-in details they entered are the only part they could act on — so only a
@@ -250,9 +288,10 @@ public abstract class AuthTokenProviderBase<TConfig>(
     private string SignInFailureMessage(SignInFailure failure) => failure switch
     {
         SignInFailure.CredentialsRefused =>
-            $"{ConnectorDisplayName} did not accept this sign-in. Check the username and password in "
+            $"{ConnectorDisplayName} did not accept this sign-in. Check {SignInSettings} in "
             + $"the connector settings and save them again. If they are correct, the account may need "
-            + $"attention on {ConnectorDisplayName}'s own site.",
+            + $"attention on {ConnectorDisplayName}'s own site."
+            + (_refusalHint is null ? "" : $" {_refusalHint}"),
         _ =>
             $"Could not sign in to {ConnectorDisplayName}. This is usually temporary; the next sync "
             + "will try again.",
@@ -291,9 +330,23 @@ public abstract class AuthTokenProviderBase<TConfig>(
     protected void RecordSignInRefused() => _signInFailure = SignInFailure.CredentialsRefused;
 
     /// <summary>
+    ///     Adds a sentence to the refused message for this login, for a provider that found a likely
+    ///     cause of the refusal the tenant can act on, such as a setting that names the wrong server.
+    ///     It is shown only if the login ends refused, and it is cleared when the next login starts.
+    /// </summary>
+    protected void RecordRefusalHint(string hint) => _refusalHint = hint;
+
+    /// <summary>
     ///     Attempts <paramref name="operation"/> under the shared connector retry loop; see
     ///     <see cref="ConnectorRetryLoop.RunAsync{T}"/> for the attempt-budget and delay contract.
     /// </summary>
+    /// <remarks>
+    ///     A sign-in has one retry mechanism per client. The client's retry handler owns transport
+    ///     failures and retryable statuses; this loop signs in again only after a refusal it can act
+    ///     on. A request sent through <see cref="SendSignInRequestAsync"/> on a client with a handler
+    ///     is never attempted again here for a transport failure or a retryable status. A client with
+    ///     no handler leaves transport retries to this loop.
+    /// </remarks>
     /// <param name="operation">
     ///     Receives the 0-based attempt index and returns the token it acquired, or null plus whether
     ///     the failure is worth another attempt.
@@ -301,7 +354,6 @@ public abstract class AuthTokenProviderBase<TConfig>(
     /// <param name="maxRetries">Total attempts, not retries on top of a first try; clamped to a floor of one.</param>
     protected async Task<T?> ExecuteWithRetryAsync<T>(
         Func<int, Task<(T? Result, bool ShouldRetry)>> operation,
-        IRetryDelayStrategy retryDelayStrategy,
         int maxRetries,
         string operationName,
         CancellationToken cancellationToken)
@@ -311,6 +363,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
             async (attempt, _) =>
             {
                 _attemptRefusedCredentials = false;
+                _attemptSpentByRetryHandler = false;
                 try
                 {
                     var (result, shouldRetry) = await operation(attempt);
@@ -318,7 +371,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         return RetryStep<T>.Complete(result);
 
                     if (shouldRetry)
-                        return RetryStep<T>.RetryAfterDelay;
+                        return RetryOrStop();
 
                     // The source answered with something no further attempt can change. Only an answer
                     // the provider recorded as a refusal says the credentials were the problem.
@@ -343,7 +396,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                         attempt + 1);
 
                     if (shouldRetry)
-                        return RetryStep<T>.RetryAfterDelay;
+                        return RetryOrStop();
 
                     RecordLoginAnswer(ex.StatusCode!.Value);
                     _signInFailure = _attemptRefusedCredentials
@@ -352,8 +405,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
 
                     return RetryStep<T>.Complete(default);
                 }
-                catch (Exception ex) when (ex is not OperationCanceledException
-                                           || !cancellationToken.IsCancellationRequested)
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
                 {
                     _logger.LogError(
                         ex,
@@ -364,7 +416,7 @@ public abstract class AuthTokenProviderBase<TConfig>(
                     return RetryStep<T>.Complete(default);
                 }
             },
-            retryDelayStrategy,
+            RetryDelayStrategy,
             maxRetries,
             attempts =>
             {
@@ -372,6 +424,40 @@ public abstract class AuthTokenProviderBase<TConfig>(
                 return null;
             },
             cancellationToken);
+
+        RetryStep<T> RetryOrStop()
+        {
+            if (!_attemptSpentByRetryHandler)
+                return RetryStep<T>.RetryAfterDelay;
+
+            _logger.LogError("{OperationName} failed after its retry handler stopped retrying", operationName);
+            return RetryStep<T>.Complete(default);
+        }
+    }
+
+    /// <summary>
+    ///     Sends a request of a sign-in, marking it repeatable within the tenant's attempt budget so a
+    ///     retry handler on <see cref="_httpClient"/> may send it again. Which mechanism retries the
+    ///     sign-in is stated on <see cref="ExecuteWithRetryAsync{T}"/>.
+    /// </summary>
+    protected async Task<HttpResponseMessage> SendSignInRequestAsync(
+        HttpRequestMessage request, TConfig config, CancellationToken cancellationToken)
+    {
+        request.MarkRepeatable(LoginAttempts(config));
+
+        try
+        {
+            var response = await _httpClient.SendAsync(request, cancellationToken);
+            _attemptSpentByRetryHandler |= RepeatableRequest.PassedRetryHandler(request) && response.IsRetryableError();
+            return response;
+        }
+        catch (HttpRequestException ex) when (
+            RepeatableRequest.PassedRetryHandler(request)
+            && (ex.StatusCode is null || HttpResponseExtensions.IsRetryableStatusCode(ex.StatusCode)))
+        {
+            _attemptSpentByRetryHandler = true;
+            throw;
+        }
     }
 
     /// <summary>

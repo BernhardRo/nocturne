@@ -22,18 +22,22 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 {
     private readonly INocturneDbContextFactory _contextFactory;
     private readonly ILogger<PatientDeviceRepository> _logger;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="PatientDeviceRepository"/> class.
     /// </summary>
     /// <param name="contextFactory">The tenant database context factory.</param>
     /// <param name="logger">The logger instance.</param>
+    /// <param name="time">The clock; defaults to the system clock.</param>
     public PatientDeviceRepository(
         INocturneDbContextFactory contextFactory,
-        ILogger<PatientDeviceRepository> logger)
+        ILogger<PatientDeviceRepository> logger,
+        TimeProvider? time = null)
     {
         _contextFactory = contextFactory;
         _logger = logger;
+        _time = time ?? TimeProvider.System;
     }
 
     /// <summary>
@@ -58,6 +62,14 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
 
+    /// <summary>The current devices of <paramref name="devices"/>, ranked first by rank, then the newest started.</summary>
+    internal static IQueryable<PatientDeviceEntity> InCurrentOrder(IQueryable<PatientDeviceEntity> devices) =>
+        devices
+            .Where(e => e.IsCurrent)
+            .OrderBy(e => e.Rank == null)
+            .ThenBy(e => e.Rank)
+            .ThenByDescending(e => e.StartDate);
+
     /// <summary>
     /// Gets all currently used patient devices.
     /// </summary>
@@ -66,13 +78,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     public async Task<IEnumerable<PatientDevice>> GetCurrentAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entities = await ctx.PatientDevices
-            .AsNoTracking()
-            .Where(e => e.IsCurrent)
-            .OrderBy(e => e.Rank == null)
-            .ThenBy(e => e.Rank)
-            .ThenByDescending(e => e.StartDate)
-            .ToListAsync(ct);
+        var entities = await InCurrentOrder(ctx.PatientDevices.AsNoTracking()).ToListAsync(ct);
 
         return entities.Select(PatientDeviceMapper.ToDomainModel);
     }
@@ -95,6 +101,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
 
         var entities = await ctx.PatientDevices
             .AsNoTracking()
+            // OverlapsWindow takes a start that is always set; a null StartDate here means started before any range.
             .Where(e =>
                 (e.StartDate == null || e.StartDate <= toDate) &&
                 (e.EndDate == null || e.EndDate >= fromDate))
@@ -176,7 +183,7 @@ public class PatientDeviceRepository : IPatientDeviceRepository
         var entity = await ctx.PatientDevices.FindAsync([id], ct)
             ?? throw new KeyNotFoundException($"PatientDevice {id} not found");
 
-        entity.DeletedAt = DateTime.UtcNow;
+        entity.DeletedAt = _time.GetUtcNow().UtcDateTime;
         await SaveAsync(ctx, IsCgm(entity.DeviceCategory), ct);
     }
 

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
@@ -8,12 +9,24 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.StateSpan
 /// </summary>
 [Table("state_spans")]
-public class StateSpanEntity : ITenantScoped, IAuditable, IEntityTimestamped, ISoftDeletable, IOriginalIdentified, IDuplicateFlagged
+public class StateSpanEntity : ILegacyIdentified, IAuditable, IEntityTimestamped, IDuplicateFlagged, IWriterStamped, IWriteBackTracked, IUpstreamFingerprinted
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("upstream_fingerprint")]
+    public string? UpstreamFingerprint { get; set; }
+
+    string? IUpstreamFingerprinted.UpstreamSource => Source;
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("is_duplicate")]
     public bool IsDuplicate { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("written_live")]
+    public bool WrittenLive { get; set; }
 
     /// <summary>
     /// Identifier of the tenant this state span belongs to
@@ -36,7 +49,7 @@ public class StateSpanEntity : ITenantScoped, IAuditable, IEntityTimestamped, IS
     /// State within category (e.g., "Automatic", "Manual", "Connected")
     /// </summary>
     [Column("state")]
-    [MaxLength(100)]
+    [MaxLength(ColumnLengths.StateSpan.State)]
     [Required]
     public string State { get; set; } = string.Empty;
 
@@ -56,8 +69,13 @@ public class StateSpanEntity : ITenantScoped, IAuditable, IEntityTimestamped, IS
     /// Data source identifier (e.g., "glooko", "nightscout")
     /// </summary>
     [Column("source")]
-    [MaxLength(50)]
+    [MaxLength(ColumnLengths.StateSpan.Source)]
     public string? Source { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("writer_grant_id")]
+    public Guid? WriterGrantId { get; set; }
 
     /// <summary>
     /// Category-specific metadata (stored as JSON)
@@ -66,11 +84,12 @@ public class StateSpanEntity : ITenantScoped, IAuditable, IEntityTimestamped, IS
     public string? MetadataJson { get; set; }
 
     /// <summary>
-    /// Original ID from source system for deduplication
+    /// Identifier from the source system, the re-import key. The domain model carries it as
+    /// <c>StateSpan.OriginalId</c>.
     /// </summary>
     [Column("original_id")]
-    [MaxLength(255)]
-    public string? OriginalId { get; set; }
+    [MaxLength(ColumnLengths.StateSpan.LegacyId)]
+    public string? LegacyId { get; set; }
 
     /// <summary>
     /// ID of the span that superseded this one (self-referencing FK)

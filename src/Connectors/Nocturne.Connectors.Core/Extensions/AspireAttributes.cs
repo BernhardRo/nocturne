@@ -1,12 +1,12 @@
 using System.Reflection;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Connectors.Core.Extensions;
 
 /// <summary>
-///     Marks a property as an Aspire parameter to be automatically registered in the Aspire Dashboard.
-///     Used by source generators to generate connector extension methods.
+///     Marks a property as an Aspire parameter, binding it from configuration.
 /// </summary>
 [AttributeUsage(AttributeTargets.Property)]
 public abstract class AspireParameterAttribute(
@@ -44,9 +44,8 @@ public abstract class AspireParameterAttribute(
 }
 
 /// <summary>
-///     Marks a connector configuration class for automatic Aspire extension method generation.
-///     Used by source generators to create AddXxxConnector methods.
-///     Also provides display metadata for the connector in the UI.
+///     A connector's identity and display metadata, declared on its configuration class. Its
+///     service, installer and token provider read their names and data source from here.
 /// </summary>
 [AttributeUsage(AttributeTargets.Class)]
 public class ConnectorRegistrationAttribute(
@@ -95,6 +94,19 @@ public class ConnectorRegistrationAttribute(
     public string DataSourceId { get; } = dataSourceId;
 
     /// <summary>
+    ///     What every key <see cref="Utilities.ConnectorLegacyIds"/> builds for this connector starts
+    ///     with. <see cref="DataSourceId"/> unless declared: a connector whose stored keys predate the
+    ///     rule declares the prefix they carry; see <see cref="Utilities.ConnectorLegacyIds"/> for why a key must not change.
+    /// </summary>
+    public string LegacyIdPrefix
+    {
+        get => _legacyIdPrefix ?? DataSourceId;
+        set => _legacyIdPrefix = value;
+    }
+
+    private string? _legacyIdPrefix;
+
+    /// <summary>
     ///     Icon identifier for the connector in the UI (e.g., "libre", "dexcom", "glooko")
     /// </summary>
     public string Icon { get; } = icon;
@@ -121,14 +133,37 @@ public class ConnectorRegistrationAttribute(
     public bool SupportsHistoricalSync { get; set; } = true;
 
     /// <summary>
-    ///     Maximum historical days allowed for sync. 0 means unlimited.
+    ///     What <see cref="HistoryReachAmount"/> counts. The default, <see cref="HistoryReachUnit.Whole"/>,
+    ///     declares a source that serves its whole history.
     /// </summary>
-    public int MaxHistoricalDays { get; set; }
+    public HistoryReachUnit HistoryReachUnit { get; set; } = HistoryReachUnit.Whole;
+
+    /// <summary>How many <see cref="HistoryReachUnit"/>s back the source serves records.</summary>
+    public int HistoryReachAmount { get; set; }
+
+    /// <summary>
+    ///     How far back the source serves records. This is the one declaration of it, which a
+    ///     configuration answers through <see cref="BaseConnectorConfiguration.HistoryReach"/>: a range
+    ///     naming no lower bound starts at that (<c>BaseConnectorService.HistoryStart</c>) and the
+    ///     connector dialogs show it, so neither keeps a figure of its own.
+    /// </summary>
+    public ConnectorHistoryReach HistoryReach => new(HistoryReachUnit, HistoryReachAmount);
 
     /// <summary>
     ///     Whether the connector supports manual sync triggers.
     /// </summary>
     public bool SupportsManualSync { get; set; } = true;
+
+    /// <summary>
+    ///     The connector has no sync: its data arrives as a file the user imports.
+    /// </summary>
+    public bool IsImport { get; set; }
+
+    /// <summary>
+    ///     What a purge of this connector's data that keeps it from being imported again clears of
+    ///     the connector's state. A purge that allows re-import clears both slots of every connector.
+    /// </summary>
+    public ConnectorStateSlots KeptOutPurgeClears { get; set; } = ConnectorStateSlots.Resume;
 
     /// <summary>
     ///     Supported data types for this connector.
@@ -156,6 +191,11 @@ public class ConnectorRegistrationAttribute(
     public int SensorReadingIntervalSeconds { get; set; }
 
     /// <summary>
+    ///     The connector's setup guide in the Nocturne docs, or <c>null</c> when it has none.
+    /// </summary>
+    public string? DocumentationUrl { get; set; }
+
+    /// <summary>
     ///     The name <paramref name="configType"/> answers to in messages, falling back to its type
     ///     name less the <c>Configuration</c> suffix for a config that declares no registration of
     ///     its own.
@@ -177,7 +217,14 @@ public class ConnectorRegistrationAttribute(
     ///     dispatch to it.
     /// </exception>
     public static ConnectorRegistrationAttribute DeclaredOn(Type configType) =>
-        configType.GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false)
+        Find(configType)
         ?? throw new InvalidOperationException(
             $"{configType.Name} declares no {nameof(ConnectorRegistrationAttribute)} of its own.");
+
+    /// <summary>
+    ///     The registration <paramref name="configType"/> declares itself, read as
+    ///     <see cref="DeclaredOn"/> reads it, or null for a configuration that carries none.
+    /// </summary>
+    public static ConnectorRegistrationAttribute? Find(Type configType) =>
+        configType.GetCustomAttribute<ConnectorRegistrationAttribute>(inherit: false);
 }

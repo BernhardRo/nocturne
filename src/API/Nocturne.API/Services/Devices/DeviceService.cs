@@ -3,6 +3,7 @@ using Nocturne.Core.Clinical.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
 
@@ -71,7 +72,7 @@ public class DeviceService : IDeviceService
             if (keys[i] is not { } key)
                 continue;
 
-            var timestamp = DateTimeOffset.FromUnixTimeMilliseconds(sightings[i].Mills).UtcDateTime;
+            var timestamp = sightings[i].Mills.ToUtcDateTime();
             if (!_cache.ContainsKey(key))
             {
                 _cache[key] = await _repository.CreateAsync(new Device
@@ -86,7 +87,7 @@ public class DeviceService : IDeviceService
             }
 
             window[key] = window.TryGetValue(key, out var seen)
-                ? (timestamp < seen.First ? timestamp : seen.First, timestamp > seen.Last ? timestamp : seen.Last)
+                ? (TimeBounds.Earlier(timestamp, seen.First), TimeBounds.Later(timestamp, seen.Last))
                 : (timestamp, timestamp);
         }
 
@@ -117,10 +118,8 @@ public class DeviceService : IDeviceService
 
     private static void Widen(Device device, DateTime timestamp)
     {
-        if (timestamp > device.LastSeenTimestamp)
-            device.LastSeenTimestamp = timestamp;
-        if (timestamp < device.FirstSeenTimestamp)
-            device.FirstSeenTimestamp = timestamp;
+        device.LastSeenTimestamp = TimeBounds.Later(timestamp, device.LastSeenTimestamp);
+        device.FirstSeenTimestamp = TimeBounds.Earlier(timestamp, device.FirstSeenTimestamp);
     }
 
     public async Task<IPatientDeviceLinks> GetPatientDeviceLinksAsync(IEnumerable<Guid?> deviceIds, CancellationToken ct = default)
@@ -155,7 +154,7 @@ public class DeviceService : IDeviceService
                 return patientDevices.FirstOrDefault()?.Id;
 
             var date = PatientDeviceUsage.LocalDate(
-                DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime, utcOffsetMinutes: null, clock);
+                mills.ToUtcDateTime(), utcOffsetMinutes: null, clock);
             return patientDevices.FirstOrDefault(pd => PatientDeviceUsage.Covers(pd, date))?.Id;
         }
     }

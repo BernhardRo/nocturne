@@ -8,6 +8,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Logging;
 
 namespace Nocturne.API.Services.ConnectorPublishing;
@@ -76,8 +77,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             Logger.LogDebug("Published {Count} PatientDevice records for {Source}", list.Count, source);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to publish PatientDevice records for {Source}", source);
             return false;
@@ -98,8 +98,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             RecordSkippedDeleted(skippedDeleted);
             return true;
         }
-        catch (OperationCanceledException) { throw; }
-        catch (Exception ex)
+        catch (Exception ex) when (StoreFailure.Is(ex))
         {
             Logger.LogError(ex, "Failed to publish device status for {Source}", source);
             return false;
@@ -114,12 +113,12 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default)
         => PublishUnheldAsync(
-            deviceStatuses.Where(_deviceStatuses.HasLegacyKeyedSnapshot), d => d.Id,
+            deviceStatuses.Where(_deviceStatuses.HasLegacyKeyedSnapshot),
             unheld => PublishDeviceStatusAsync(unheld, source, origin, cancellationToken),
             source,
-            ids => _apsSnapshotRepository.GetHeldLegacyIdsAsync(ids, cancellationToken),
-            ids => _pumpSnapshotRepository.GetHeldLegacyIdsAsync(ids, cancellationToken),
-            ids => _uploaderSnapshotRepository.GetHeldLegacyIdsAsync(ids, cancellationToken));
+            ids => HeldAsync(_apsSnapshotRepository, ids, cancellationToken),
+            ids => HeldAsync(_pumpSnapshotRepository, ids, cancellationToken),
+            ids => HeldAsync(_uploaderSnapshotRepository, ids, cancellationToken));
 
     public Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,

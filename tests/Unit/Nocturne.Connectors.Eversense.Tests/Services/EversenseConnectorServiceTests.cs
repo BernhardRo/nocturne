@@ -14,6 +14,7 @@ using Nocturne.Connectors.Eversense.Models;
 using Nocturne.Connectors.Eversense.Services;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.Connectors.Eversense.Tests.Services;
 
@@ -105,23 +106,6 @@ public class EversenseConnectorServiceTests
 
     #endregion
 
-    #region AuthenticateAsync Tests
-
-    [Fact]
-    public async Task AuthenticateAsync_ReturnsTrue()
-    {
-        // Arrange — AuthenticateAsync is a legacy no-op; actual auth happens per-tenant in sync flow
-        var fixture = new ServiceFixture(tokenToReturn: "valid-token");
-
-        // Act
-        var result = await fixture.Service.AuthenticateAsync();
-
-        // Assert
-        result.Should().BeTrue();
-    }
-
-    #endregion
-
     #region SyncDataAsync (PerformSyncInternalAsync) Tests
 
     [Fact]
@@ -136,12 +120,11 @@ public class EversenseConnectorServiceTests
                 CurrentGlucose = 120,
                 GlucoseTrend = 3, // Flat
                 CgTime = DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
-                Units = 0, // mg/dL
                 IsTransmitterConnected = true
             }
         };
 
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
         publisherMock.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -188,12 +171,11 @@ public class EversenseConnectorServiceTests
                 CurrentGlucose = 120,
                 GlucoseTrend = 3,
                 CgTime = DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
-                Units = 0,
                 IsTransmitterConnected = true
             }
         };
 
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
         publisherMock.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -227,7 +209,6 @@ public class EversenseConnectorServiceTests
                 CurrentGlucose = 120,
                 GlucoseTrend = 3,
                 CgTime = DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
-                Units = 0,
                 IsTransmitterConnected = false
             }
         };
@@ -256,7 +237,7 @@ public class EversenseConnectorServiceTests
     public async Task SyncDataAsync_EmptyPatientList_ReportsUnhealthyWithGuidance()
     {
         // Arrange
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
 
         var fixture = new ServiceFixture(
@@ -289,7 +270,7 @@ public class EversenseConnectorServiceTests
     {
         // Arrange — the API call fails at the transport layer, not as a refused credential, so the
         // error must not send the tenant to re-enter a working password.
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
 
         var fixture = new ServiceFixture(
@@ -324,7 +305,6 @@ public class EversenseConnectorServiceTests
                 CurrentGlucose = 120,
                 GlucoseTrend = 3,
                 CgTime = DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"),
-                Units = 0,
                 IsTransmitterConnected = true
             },
             new()
@@ -333,12 +313,11 @@ public class EversenseConnectorServiceTests
                 CurrentGlucose = 130,
                 GlucoseTrend = 4,
                 CgTime = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("O"),
-                Units = 0,
                 IsTransmitterConnected = true
             }
         };
 
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
 
         var fixture = new ServiceFixture(
@@ -472,20 +451,36 @@ public class EversenseConnectorServiceTests
         fixture.RequestedUris.Should().NotBeEmpty().And.OnlyContain(u => u.Host == ousHost);
     }
 
+    [Theory]
+    [InlineData("US", GlucoseDirection.DoubleUp)]
+    [InlineData("OUS", GlucoseDirection.DoubleDown)]
+    public async Task SyncDataAsync_DoubleArrowTrend_FollowsTheConfiguredServer(string server, GlucoseDirection expected)
+    {
+        var patients = new List<EversensePatientDatum>
+        {
+            CreateFollowedPatient(userId: 42, glucose: 125, cgTime: DateTimeOffset.UtcNow.AddMinutes(-2).ToString("O"), trend: 6)
+        };
+        List<SensorGlucose>? published = null;
+
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] = CreateJsonResponse(patients),
+                [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
+                    CreateJsonResponse(new List<EversenseUserEvent>())
+            },
+            publisher: CreatePublisher(records => published = records.ToList()).Object,
+            server: server);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        published.Should().ContainSingle().Which.Direction.Should().Be(expected);
+    }
+
     #endregion
 
     #region History window Tests
-
-    [Fact]
-    public void HistoryWindows_WithoutResumePoint_CoversTheNowGraphWindow()
-    {
-        var now = new DateTime(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
-
-        var windows = EversenseConnectorService.HistoryWindows(from: null, to: null, now);
-
-        windows.Should().ContainSingle()
-            .Which.Should().Be((now - EversenseConnectorService.DefaultHistoryWindow, now.AddMinutes(5)));
-    }
 
     [Fact]
     public void HistoryWindows_LongCatchUp_SplitsIntoContiguousDays()
@@ -493,7 +488,7 @@ public class EversenseConnectorServiceTests
         var now = new DateTime(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
         var from = now.AddHours(-50);
 
-        var windows = EversenseConnectorService.HistoryWindows(from, to: null, now);
+        var windows = EversenseConnectorService.HistoryWindows(from, to: null, now, historyStart: null);
 
         windows.Should().HaveCount(3);
         windows[0].Start.Should().Be(from);
@@ -502,13 +497,14 @@ public class EversenseConnectorServiceTests
     }
 
     [Fact]
-    public void HistoryWindows_ClampsToMaxHistoryDays()
+    public void HistoryWindows_ClampsToTheHistoryStart()
     {
         var now = new DateTime(2026, 10, 16, 12, 0, 0, DateTimeKind.Utc);
+        var historyStart = now.AddDays(-30);
 
-        var windows = EversenseConnectorService.HistoryWindows(now.AddDays(-180), to: null, now);
+        var windows = EversenseConnectorService.HistoryWindows(now.AddDays(-180), to: null, now, historyStart);
 
-        windows[0].Start.Should().Be(now.AddDays(-EversenseConnectorConfiguration.MaxHistoryDays));
+        windows[0].Start.Should().Be(historyStart);
     }
 
     [Fact]
@@ -520,8 +516,69 @@ public class EversenseConnectorServiceTests
         fixture.FloorProbe.Floor.Should().Be(new DateTime(2026, 10, 15, 12, 0, 0, DateTimeKind.Utc));
     }
 
+    /// <summary>An open request is the scheduled catch-up: it asks from the resume point, not a fixed window.</summary>
+    [Theory]
+    [InlineData(null, "2026-10-15T12%3A00%3A00")]
+    [InlineData("2026-10-16T11:30:00Z", "2026-10-16T11%3A25%3A00")]
+    public async Task SyncDataAsync_AnOpenRequest_AsksFromTheResumePoint(string? storedNewest, string expectedStart)
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
+        var publisher = CreatePublisher();
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(storedNewest is null ? null : DateTime.Parse(storedNewest, null, System.Globalization.DateTimeStyles.AdjustToUniversal));
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] =
+                    CreateJsonResponse(new List<EversensePatientDatum>
+                    {
+                        CreateFollowedPatient(userId: 42, glucose: 125, cgTime: "2026-10-16T11:58:00Z")
+                    }),
+                [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
+                    CreateJsonResponse(new List<EversenseUserEvent>())
+            },
+            publisher: publisher.Object,
+            clock: clock);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        var histories = fixture.RequestedUris.Where(u =>
+            u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose).ToList();
+        histories[0].Query.Should().Contain($"startDate={expectedStart}");
+        histories[^1].Query.Should().Contain("endDate=2026-10-16T12%3A05%3A00");
+    }
+
     [Fact]
-    public async Task SyncDataAsync_WithoutResumePoint_AsksForTheFourHoursBeforeTheClock()
+    public async Task SyncDataAsync_ARangeOlderThanTheSourceServes_AsksFromTheHistoryReach()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] =
+                    CreateJsonResponse(new List<EversensePatientDatum>
+                    {
+                        CreateFollowedPatient(userId: 42, glucose: 125, cgTime: "2026-10-16T11:58:00Z")
+                    }),
+                [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
+                    CreateJsonResponse(new List<EversenseUserEvent>())
+            },
+            publisher: CreatePublisher().Object,
+            clock: clock);
+        var now = clock.GetUtcNow().UtcDateTime;
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { From = now.AddDays(-180), To = now, DataTypes = [SyncDataType.Glucose] },
+            fixture.Config, CancellationToken.None);
+
+        fixture.RequestedUris.First(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+            .Query.Should().Contain("startDate=2026-09-16T12%3A00%3A00");
+    }
+
+    [Theory]
+    [MemberData(nameof(NoLowerBound.Shapes), MemberType = typeof(NoLowerBound))]
+    public async Task SyncDataAsync_AWindowWithNoLowerBound_AsksFromTheDeclaredHistoryReachBeforeTheClock(string shape)
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
         var fixture = new ServiceFixture(
@@ -539,12 +596,48 @@ public class EversenseConnectorServiceTests
             clock: clock);
 
         await fixture.Service.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+            NoLowerBound.Request(shape, clock.GetUtcNow().UtcDateTime, [SyncDataType.Glucose]),
+            fixture.Config, CancellationToken.None);
 
-        var history = fixture.RequestedUris.Should().ContainSingle(u =>
-            u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose).Subject;
-        history.Query.Should().Contain("startDate=2026-10-16T08%3A00%3A00")
-            .And.Contain("endDate=2026-10-16T12%3A05%3A00");
+        fixture.RequestedUris.First(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+            .Query.Should().Contain("startDate=2026-09-16T12%3A00%3A00");
+    }
+
+    /// <summary>
+    /// A second scheduled run asks for history only from the first run's newest reading, less the
+    /// catch-up overlap. Each run has its own service, as each scheduled run does.
+    /// </summary>
+    [Fact]
+    public async Task ScheduledSyncTwice_SecondRunAsksOnlyFromTheFirstRunsNewestReading()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 10, 16, 12, 0, 0, TimeSpan.Zero));
+        DateTime? newest = null;
+        var publisher = CreatePublisher(records =>
+            newest = DateTimeOffset.FromUnixTimeMilliseconds(records.Max(r => r.Mills)).UtcDateTime);
+        publisher.Setup(p => p.Glucose.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => newest);
+        ServiceFixture Run() => new(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] =
+                    CreateJsonResponse(new List<EversensePatientDatum>
+                    {
+                        CreateFollowedPatient(userId: 42, glucose: 125, cgTime: "2026-10-16T11:58:00Z")
+                    }),
+                [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
+                    CreateJsonResponse(new List<EversenseUserEvent>())
+            },
+            publisher: publisher.Object,
+            clock: clock);
+
+        var first = Run();
+        await first.Service.SyncDataAsync(first.Config, CancellationToken.None);
+        var second = Run();
+        await second.Service.SyncDataAsync(second.Config, CancellationToken.None);
+
+        newest.Should().Be(new DateTime(2026, 10, 16, 11, 58, 0, DateTimeKind.Utc));
+        second.RequestedUris.Where(u => u.AbsolutePath == EversenseConstants.Endpoints.GetFollowingUserSensorGlucose)
+            .Should().ContainSingle().Which.Query.Should().Contain("startDate=2026-10-16T11%3A53%3A00");
     }
 
     [Fact]
@@ -572,24 +665,56 @@ public class EversenseConnectorServiceTests
         published.Should().ContainSingle().Which.CreatedAt.Should().Be(clock.GetUtcNow().UtcDateTime);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_SecondSyncOfTheSameHistory_StoresNoNewRow()
+    {
+        var store = new StoringConnectorPublisher();
+        var fixture = new ServiceFixture(
+            httpResponses: new Dictionary<string, HttpResponseMessage>
+            {
+                [EversenseConstants.Endpoints.GetFollowingPatientList] =
+                    CreateJsonResponse(new List<EversensePatientDatum>
+                    {
+                        CreateFollowedPatient(userId: 42, glucose: 125, cgTime: "2026-10-16T10:10:00Z")
+                    }),
+                [EversenseConstants.Endpoints.GetFollowingUserSensorGlucose] =
+                    CreateJsonResponse(new List<EversenseUserEvent>
+                    {
+                        new() { EventTypeId = 1, Value = 110, EventDate = "2026-10-16T10:00:00" },
+                        new() { EventTypeId = 1, Value = 118, EventDate = "2026-10-16T10:05:00" },
+                    })
+            },
+            publisher: store);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
+
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        var stored = store.Stored.Keys.ToList();
+        var offered = store.Offered;
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+
+        stored.Should().HaveCount(3);
+        store.Offered.Should().BeEquivalentTo(offered.ToDictionary(o => o.Key, o => o.Value * 2));
+        store.Unkeyed.Should().BeEmpty();
+        store.Stored.Keys.Should().BeEquivalentTo(stored);
+    }
+
     #endregion
 
     #region Test Infrastructure
 
-    private static EversensePatientDatum CreateFollowedPatient(int userId, int glucose, string cgTime) => new()
+    private static EversensePatientDatum CreateFollowedPatient(int userId, int glucose, string cgTime, int trend = 3) => new()
     {
         UserId = userId,
         UserName = "patient@example.com",
         CurrentGlucose = glucose,
-        GlucoseTrend = 3,
+        GlucoseTrend = trend,
         CgTime = cgTime,
-        Units = 0,
         IsTransmitterConnected = true
     };
 
     private static Mock<IConnectorPublisher> CreatePublisher(Action<IEnumerable<SensorGlucose>>? onPublish = null)
     {
-        var publisherMock = new Mock<IConnectorPublisher>();
+        var publisherMock = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisherMock.Setup(p => p.IsAvailable).Returns(true);
         publisherMock.Setup(p => p.Glucose.PublishSensorGlucoseAsync(
                 It.IsAny<IEnumerable<SensorGlucose>>(),
@@ -623,7 +748,7 @@ public class EversenseConnectorServiceTests
                 new HttpClient(),
                 new Nocturne.Connectors.Core.Services.ConnectorTokenCache(),
                 new Nocturne.Connectors.Core.Services.ConnectorServerResolver<EversenseConnectorConfiguration>(null, null, null),
-                new FakeTenantAccessor(),
+                ResolvedTenant.Accessor(),
                 NullLogger<EversenseAuthTokenProvider>.Instance,
                 Mock.Of<IRetryDelayStrategy>())
         {
@@ -640,45 +765,29 @@ public class EversenseConnectorServiceTests
             return Task.FromResult<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)>(
                 (null, DateTime.MinValue, null));
         }
-
-        private class FakeTenantAccessor : Nocturne.Core.Contracts.Multitenancy.ITenantAccessor
-        {
-            public bool IsResolved => true;
-            public Guid TenantId => Guid.Empty;
-            public Nocturne.Core.Contracts.Multitenancy.TenantContext? Context => null;
-            public void SetTenant(Nocturne.Core.Contracts.Multitenancy.TenantContext context) { }
-        }
     }
 
     /// <summary>
-    /// Routes HTTP requests to preconfigured responses based on URL path matching.
+    /// A scheduled run with glucose switched off has nothing to fetch, so it succeeds, calls nothing at
+    /// Eversense and reads no resume point.
     /// </summary>
-    private sealed class MockHttpMessageHandler : HttpMessageHandler
+    [Fact]
+    public async Task ScheduledSync_GlucoseOff_SucceedsWithoutAVendorCallOrAResumePoint()
     {
-        private readonly Dictionary<string, HttpResponseMessage> _responses;
+        var glucose = new Mock<IGlucosePublisher>();
+        var publisher = new Mock<IConnectorPublisher>();
+        publisher.Setup(p => p.IsAvailable).Returns(true);
+        publisher.Setup(p => p.Glucose).Returns(glucose.Object);
+        var fixture = new ServiceFixture(publisher: publisher.Object);
+        fixture.Config.SyncGlucose = false;
 
-        public List<Uri> RequestedUris { get; } = [];
+        var result = await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
 
-        public MockHttpMessageHandler(Dictionary<string, HttpResponseMessage>? responses = null)
-        {
-            _responses = responses ?? new Dictionary<string, HttpResponseMessage>();
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            if (request.RequestUri != null)
-                RequestedUris.Add(request.RequestUri);
-            var path = request.RequestUri?.PathAndQuery ?? string.Empty;
-            foreach (var kvp in _responses)
-            {
-                if (path.Contains(kvp.Key, StringComparison.OrdinalIgnoreCase))
-                    return Task.FromResult(kvp.Value);
-            }
-
-            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
-        }
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        fixture.RequestedUris.Should().BeEmpty();
+        glucose.Verify(
+            g => g.GetLatestEntryTimestampAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Never);
     }
 
     /// <summary>
@@ -686,12 +795,12 @@ public class EversenseConnectorServiceTests
     /// </summary>
     private sealed class ServiceFixture
     {
-        private readonly MockHttpMessageHandler _handler;
+        private readonly FakeHttpHandler _handler;
 
         public EversenseConnectorService Service { get; }
         public FloorProbeService FloorProbe { get; }
         public EversenseConnectorConfiguration Config { get; }
-        public IReadOnlyList<Uri> RequestedUris => _handler.RequestedUris;
+        public IReadOnlyList<Uri> RequestedUris => [.. _handler.Requests.Select(r => r.Uri!)];
 
         public ServiceFixture(
             string? tokenToReturn = "valid-token",
@@ -710,7 +819,9 @@ public class EversenseConnectorServiceTests
                 Server = server,
             };
 
-            _handler = new MockHttpMessageHandler(httpResponses);
+            _handler = new FakeHttpHandler();
+            foreach (var (path, response) in httpResponses ?? [])
+                _handler.On(path, response);
             var httpClient = new HttpClient(_handler)
             {
                 BaseAddress = new Uri("https://test.eversensedms.com")

@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Entities;
@@ -9,7 +10,7 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// eHbA1c estimate on the eHbA1c report — never read by that calculation.
 /// </summary>
 [Table("lab_hba1c_results")]
-public class LabHbA1cResultEntity : ITenantScoped, ISoftDeletable
+public class LabHbA1cResultEntity : ITenantScoped, IAuditable, ISoftDeletable
 {
     /// <summary>Owning tenant for RLS isolation.</summary>
     [Column("tenant_id")]
@@ -29,7 +30,7 @@ public class LabHbA1cResultEntity : ITenantScoped, ISoftDeletable
 
     /// <summary>Optional free-text note (e.g. lab name).</summary>
     [Column("note")]
-    [MaxLength(LabHbA1cResult.MaxNoteLength)]
+    [MaxLength(ColumnLengths.LabHbA1cResult.Note)]
     public string? Note { get; set; }
 
     /// <summary>When this row was created.</summary>
@@ -37,6 +38,7 @@ public class LabHbA1cResultEntity : ITenantScoped, ISoftDeletable
     public DateTime CreatedAt { get; set; }
 
     /// <summary>When this row was soft-deleted, or null while it is live.</summary>
+    [AuditIgnored]
     [Column("deleted_at")]
     public DateTime? DeletedAt { get; set; }
 }

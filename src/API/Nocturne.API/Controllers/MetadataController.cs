@@ -6,6 +6,7 @@ using Nocturne.API.Models.OAuth;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -71,6 +72,7 @@ public class MetadataController : ControllerBase
         {
             Sample = new ConditionNode("threshold"),
             TempBasalMetrics = Enum.GetValues<TempBasalMetric>(),
+            TransmitterBatteryMetrics = Enum.GetValues<TransmitterBatteryMetric>(),
             ValidationIssue = new RustValidationIssue("condition", "composite", "list_empty", "conditions"),
             Description = "Polymorphic ConditionNode shape used by alert rules.",
         });
@@ -115,6 +117,19 @@ public class MetadataController : ControllerBase
                 Description = "Actions a trackerUpdate realtime event can carry",
             }
         );
+    }
+
+    /// <summary>
+    /// The ceilings the V4 API puts on a read, so a client can keep its requests inside them.
+    /// </summary>
+    /// <returns>The V4 read limits</returns>
+    [HttpGet("v4-api-limits")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(V4ApiLimitsMetadata), 200)]
+    public ActionResult<V4ApiLimitsMetadata> GetV4ApiLimits()
+    {
+        return Ok(new V4ApiLimitsMetadata { MaxDateSpanDays = V4ApiLimits.MaxDateSpanDays });
     }
 
     /// <summary>
@@ -213,6 +228,28 @@ public class MetadataController : ControllerBase
             }
         );
     }
+
+    /// <summary>
+    /// Get the notification label keys and in-app notification types metadata
+    /// This endpoint ensures NSwag generates TypeScript enums for NotificationLabel and
+    /// InAppNotificationType, which the web app's label map and notification components are checked against
+    /// </summary>
+    /// <returns>Notification labels metadata</returns>
+    [HttpGet("notification-labels")]
+    [RemoteQuery]
+    [ApiExplorerSettings(IgnoreApi = false)]
+    [ProducesResponseType(typeof(NotificationLabelsMetadata), 200)]
+    public ActionResult<NotificationLabelsMetadata> GetNotificationLabels()
+    {
+        return Ok(
+            new NotificationLabelsMetadata
+            {
+                AvailableLabels = Enum.GetValues<NotificationLabel>(),
+                Types = Enum.GetValues<InAppNotificationType>(),
+                Description = "Keys the backend files as a notification's title, subtitle or action label, and the type of every in-app notification",
+            }
+        );
+    }
 }
 
 /// <summary>
@@ -243,6 +280,9 @@ public class AlertConditionTypesMetadata
 
     /// <summary>All <see cref="TempBasalMetric"/> values.</summary>
     public TempBasalMetric[] TempBasalMetrics { get; set; } = [];
+
+    /// <summary>All <see cref="TransmitterBatteryMetric"/> values.</summary>
+    public TransmitterBatteryMetric[] TransmitterBatteryMetrics { get; set; } = [];
 
     /// <summary>A sample <see cref="RustValidationIssue"/>; pulls the type into the generated client.</summary>
     public RustValidationIssue? ValidationIssue { get; set; }
@@ -334,6 +374,27 @@ public class PermissionAtomsMetadata
 }
 
 /// <summary>
+/// Metadata about notification labels for NSwag generation
+/// </summary>
+public class NotificationLabelsMetadata
+{
+    /// <summary>
+    /// Array of every key the backend files as a notification's title, subtitle or action label
+    /// </summary>
+    public NotificationLabel[] AvailableLabels { get; set; } = [];
+
+    /// <summary>
+    /// Every in-app notification type
+    /// </summary>
+    public InAppNotificationType[] Types { get; set; } = [];
+
+    /// <summary>
+    /// Description of the notification labels
+    /// </summary>
+    public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>
 /// Metadata about tracker realtime actions for NSwag generation
 /// </summary>
 public class TrackerRealtimeActionsMetadata
@@ -347,6 +408,15 @@ public class TrackerRealtimeActionsMetadata
     /// Description of the tracker realtime actions
     /// </summary>
     public string Description { get; set; } = string.Empty;
+}
+
+/// <summary>
+/// The ceilings the V4 API puts on a read
+/// </summary>
+public class V4ApiLimitsMetadata
+{
+    /// <inheritdoc cref="V4ApiLimits.MaxDateSpanDays"/>
+    public int MaxDateSpanDays { get; set; }
 }
 
 /// <summary>

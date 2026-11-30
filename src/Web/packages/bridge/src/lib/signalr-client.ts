@@ -9,6 +9,7 @@ import MessageTranslator from "./message-translator.js";
 import { AlarmLevel, EngineAlarmEvents } from "../constants.js";
 import { fieldsOf, type Payload } from "./payload.js";
 import type { AlarmEvent } from "../types.js";
+import type { AlarmAckSubscriber } from "./socketio-server.js";
 
 interface SignalRConfig {
   hubUrl: string;
@@ -102,7 +103,7 @@ class SignalRClient {
       logger.info("SignalR DataHub connection established");
 
       await this.authenticateWithDataHub();
-      await this.subscribeToStorageCollections();
+      this.messageHandler.handleRelayState(await this.subscribeToStorageCollections());
 
       if (this.alarmHubUrl) {
         this.alarmConnection = this.buildConnection(this.alarmHubUrl);
@@ -204,11 +205,13 @@ class SignalRClient {
 
     this.dataConnection.onclose(() => {
       logger.warn("SignalR DataHub connection closed");
+      this.messageHandler.handleRelayState(false);
       void this.handleHubClosed();
     });
 
     this.dataConnection.onreconnecting(() => {
       logger.info("SignalR DataHub connection lost, attempting to reconnect...");
+      this.messageHandler.handleRelayState(false);
     });
 
     this.dataConnection.onreconnected(async () => {
@@ -216,7 +219,7 @@ class SignalRClient {
       this.reconnectAttempts = 0;
 
       await this.authenticateWithDataHub();
-      await this.subscribeToStorageCollections();
+      this.messageHandler.handleRelayState(await this.subscribeToStorageCollections());
     });
 
     this.dataConnection.on("dataUpdate", (data: unknown) => {
@@ -413,8 +416,9 @@ class SignalRClient {
     }
   }
 
-  private async subscribeToStorageCollections(): Promise<void> {
-    if (!this.dataConnection) return;
+  /** Resolves true once the hub has subscribed this connection to the tenant's storage events. */
+  private async subscribeToStorageCollections(): Promise<boolean> {
+    if (!this.dataConnection) return false;
 
     try {
       // No list asks the hub for every category it lets this connection read.
@@ -426,6 +430,7 @@ class SignalRClient {
           "Successfully subscribed to storage collections:",
           subscribeResult.collections,
         );
+        return true;
       } else {
         logger.warn(
           "Failed to subscribe to some storage collections:",
@@ -436,6 +441,7 @@ class SignalRClient {
       logger.error("Error subscribing to storage collections:", error);
       SignalRClient.rethrowIfClosed(this.dataConnection, error);
     }
+    return false;
   }
 
   private async subscribeToAlarmHub(): Promise<void> {
@@ -577,20 +583,25 @@ class SignalRClient {
 
   /** Forward an alarm ack to the API's AlarmHub. The v3 `/alarm` namespace
    *  receives positional `ack` events from AAPS and relays them here so the
-   *  silence propagates server-side. No-op when the AlarmHub connection isn't
-   *  open. Failures are logged and swallowed — a dropped ack just means the
-   *  alarm isn't silenced server-side, not a bridge failure. */
+   *  silence propagates server-side, naming the subscriber it is for. No-op
+   *  when the AlarmHub connection isn't open. Failures are logged and
+   *  swallowed — a dropped ack just means the alarm isn't silenced
+   *  server-side, not a bridge failure. */
   async invokeAlarmAck(
     level: number,
     group: string,
     silenceTime: number,
+    subscriber: AlarmAckSubscriber,
   ): Promise<void> {
     if (!this.alarmConnection || this.alarmConnection.state !== "Connected") {
       logger.warn("Cannot forward alarm ack: AlarmHub connection not open");
       return;
     }
     try {
-      await this.alarmConnection.invoke("Ack", level, group, silenceTime);
+      await this.alarmConnection.invoke("AckFor", level, group, silenceTime, {
+        subjectId: subscriber.subjectId ?? null,
+        grantId: subscriber.grantId ?? null,
+      });
       logger.info(
         `Forwarded alarm ack to AlarmHub: level=${level} group=${group} silence=${silenceTime}ms`,
       );

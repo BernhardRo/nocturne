@@ -1,10 +1,12 @@
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests.Rls;
 
 /// <summary>
-/// <see cref="SoftDeleteDedupExtensions.GetHeldOriginalIdsAsync{TEntity}"/> lifts the soft-delete
-/// filter to see user tombstones, so the tenant predicate it re-applies and row level security are all
+/// <see cref="SoftDeleteDedupExtensions.GetHeldOriginalIdsAsync{TEntity}"/>, and
+/// <see cref="SoftDeleteDedupExtensions.GetBlockingLegacyIdsAsync{TEntity}(NocturneDbContext, HashSet{string}, CancellationToken)"/>
+/// for state spans, lift the soft-delete filter to see user tombstones, so the tenant predicate it re-applies and row level security are all
 /// that keep another tenant's rows out. Run as <c>nocturne_app</c> against the migrated schema.
 /// Activity is stored across these four tables under its id.
 /// </summary>
@@ -16,11 +18,13 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
 
     [Fact]
     public Task StateSpans_HoldLiveRowsAndUserTombstones() =>
-        AssertHeldAsync(id => new StateSpanEntity
-        {
-            Id = Guid.CreateVersion7(), Category = "Exercise", State = "exercise",
-            StartTimestamp = DateTime.UtcNow.AddHours(-3), Source = "nightscout-connector", OriginalId = id,
-        });
+        AssertHeldAsync(
+            id => new StateSpanEntity
+            {
+                Id = Guid.CreateVersion7(), Category = "Exercise", State = "exercise",
+                StartTimestamp = DateTime.UtcNow.AddHours(-3), Source = "nightscout-connector", LegacyId = id,
+            },
+            async ctx => (await ctx.GetBlockingLegacyIdsAsync<StateSpanEntity>(LookedUp.ToHashSet())).Held);
 
     [Fact]
     public Task HeartRates_HoldLiveRowsAndUserTombstones() =>
@@ -70,8 +74,13 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
             "a session is keyed by source and original id, so another source's session is a different record");
     }
 
-    private async Task AssertHeldAsync<TEntity>(Func<string, TEntity> row)
+    private Task AssertHeldAsync<TEntity>(Func<string, TEntity> row)
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified
+        => AssertHeldAsync(row, ctx => ctx.GetHeldOriginalIdsAsync<TEntity>(LookedUp));
+
+    private async Task AssertHeldAsync<TEntity>(
+        Func<string, TEntity> row, Func<NocturneDbContext, Task<IReadOnlySet<string>>> heldOf)
+        where TEntity : class, ITenantScoped, ISoftDeletable
     {
         var tenant = await CreateTenantAsync();
         var other = await CreateTenantAsync();
@@ -93,7 +102,7 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
         }
 
         await using var lookup = await OpenAsAppAsync(tenant);
-        var held = await lookup.GetHeldOriginalIdsAsync<TEntity>(LookedUp);
+        var held = await heldOf(lookup);
 
         held.Should().BeEquivalentTo(["live", "user-deleted"],
             "a live row and a user tombstone hold the id; a system sweep, another tenant's row and an unknown id do not");
@@ -111,26 +120,14 @@ public class OriginalIdHeldLookupTests(RlsCompletenessFixture fx)
     {
         var tenant = Guid.NewGuid();
         await using var conn = await fx.OpenMigratorConnectionAsync();
-        await using var cmd = conn.CreateCommand();
-        cmd.CommandText = """
-            INSERT INTO tenants (id, slug, display_name, is_active, sys_created_at, sys_updated_at)
-            VALUES (@tid, @slug, 'held-original-id-test', true, now(), now())
-            """;
-        cmd.Parameters.AddWithValue("tid", tenant);
-        cmd.Parameters.AddWithValue("slug", $"held-{tenant:N}");
-        await cmd.ExecuteNonQueryAsync();
+        await conn.SeedTenantAsync(tenant, $"held-{tenant:N}", "held-original-id-test");
         return tenant;
     }
 
     private async Task<NocturneDbContext> OpenAsAppAsync(Guid tenant)
     {
         var conn = await fx.OpenAppConnectionAsync();
-        await using (var cmd = conn.CreateCommand())
-        {
-            cmd.CommandText = "SELECT set_config('app.current_tenant_id', @tid, false), set_config('app.is_share', 'false', false)";
-            cmd.Parameters.AddWithValue("tid", tenant.ToString());
-            await cmd.ExecuteNonQueryAsync();
-        }
+        await conn.PinTenantAsync(tenant);
 
         return new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
             .UseNpgsql(conn, contextOwnsConnection: true)
